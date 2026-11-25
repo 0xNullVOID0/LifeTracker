@@ -221,8 +221,8 @@ api.MapPost("/auth/token", (TokenRequest request) =>
 
 //return Results.Ok(new { token = JwtTokenGenerator.GenerateToken(config, "Demo") });
 
-app.Logger.LogInformation("\n\n--------------------------------------------------");
-app.Logger.LogInformation("LifeTracker API started");
+app.Logger.LogInformation("--------------------------------------------------");
+app.Logger.LogInformation("Starting LifeTracker API");
 app.Logger.LogInformation("--------------------------------------------------\n");
 
 
@@ -233,41 +233,47 @@ using (var scope = app.Services.CreateScope())
 
     if (db.Database.IsRelational()) // a check for more extensive integration tests later
     {
-        const int attempts = 10;
-        for (var i = 1; i <= attempts; i++)
+        const int maxAttempts = 10;
+        const int retryInterval = 2;
+        var retryDelay = TimeSpan.FromSeconds(retryInterval);
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             try
             {
                 await db.Database.MigrateAsync();
-                app.Logger.LogInformation("Database migrated");
+                app.Logger.LogInformation("Database migrations are up to date");
                 break;
             }
-            catch (NpgsqlException ex) when (i < attempts)
+            catch (NpgsqlException ex) when (ex.IsTransient && attempt < maxAttempts)
             {
-                app.Logger.LogWarning(ex,
-                    "Database not ready (attempt {Attempt}/{Total}). Start Postgres: docker compose up -d db", i,
-                    attempts);
-                await Task.Delay(2000);
+                app.Logger.LogWarning(ex, "Database migration failed (attempt {Attempt}/{MaxAttempts}). Retrying in {retryInterval}s.", attempt, maxAttempts, retryInterval);
+                await Task.Delay(retryDelay);
+            }
+            catch (NpgsqlException ex)
+            {
+                app.Logger.LogError(ex, "Database migration failed (attempt {Attempt}/{MaxAttempts}). Startup will stop.", attempt, maxAttempts);
+                throw;
             }
         }
     }
 
     if (app.Environment.IsEnvironment("Demo"))
-    {
         await DemoGarminSeeder.SeedIfEmptyAsync(db, app.Logger);
-    }
 }
 
-
-if (hasSpa)
-{
+if (hasSPA)
     app.MapFallbackToFile("index.html").AllowAnonymous();
-}
 else
-// else if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 {
+    app.Logger.LogWarning("SPA Frontend not setup/installed");
     app.MapGet("/", () => Results.Redirect("/scalar")).AllowAnonymous().ExcludeFromDescription();
 }
+// else if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
+
+app.Logger.LogInformation("--------------------------------------------------");
+app.Logger.LogInformation("API Started");
+app.Logger.LogInformation("--------------------------------------------------\n");
 
 app.Run();
 
