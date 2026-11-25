@@ -63,9 +63,9 @@ builder.Services.AddOpenApi(options =>
         // Set order of tag groups in Scalar/OpenAPI
         document.Tags = new List<OpenApiTag>
         {
-            new() { Name = "Buienradar" },
             new() { Name = "Garmin" },
             new() { Name = "RoomClimate" },
+            new() { Name = "Buienradar" },
             new() { Name = "ActivityWatch" },
             new() { Name = "Auth" }
         }.ToHashSet();
@@ -142,7 +142,7 @@ if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
 
-    // ESP32 runs on 0.0.0.0 with separate port
+    // ESP32 runs on 0.0.0.0 with separate port TODO make this run outside isdevelopment too?
     // Prevents anything other than the ESP32 and it's route from doing anything on 0.0.0.0
     app.Use(async (ctx, next) =>
     {
@@ -167,8 +167,8 @@ app.UseMiddleware<RequestLoggingMiddleware>();
 
 var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
 var spaIndex = Path.Combine(webRoot, "index.html");
-var hasSpa = File.Exists(spaIndex);
-app.Logger.LogInformation("SPA index.html {Status} at {Path}", hasSpa ? "found" : "MISSING", spaIndex);
+var hasSPA = File.Exists(spaIndex);
+app.Logger.LogInformation("SPA index.html {Status} at {Path}", hasSPA ? "found" : "MISSING", spaIndex);
 
 app.UseDefaultFiles();
 app.UseStaticFiles();

@@ -33,6 +33,26 @@ public static class GarminEndpoints
             .WithDescription("Starts backfilling, syncing all Garmin data from the oldest given date to today.")
             .Produces<GarminBridgeService.BackfillResult>(200).ProducesProblem(StatusCodes.Status400BadRequest);
 
+        group.MapPost("/sync/range", async (DateOnly? start, DateOnly? end, GarminBridgeService service) =>
+                {
+                    if (await GarminEndpointExtensions.EnsureBridgeAvailable(service) is { } bridgeProblem)
+                        return bridgeProblem;
+
+                    try
+                    {
+                        return Results.Ok(await service.SyncDateRange(start, end));
+                    }
+                    catch (ArgumentException ex) // invalid range (end before start, future dates, over 31 days)
+                    {
+                        return Results.Problem(title: "Invalid Date Range", detail: ex.Message,
+                            statusCode: StatusCodes.Status400BadRequest);
+                    }
+                })
+            .WithName("SyncDateRange").WithSummary("Sync a specific date range of Garmin days into the database")
+            .WithDescription("Syncs all Garmin data from the start date up to and including the end date (defaults to the start date). Ranges are limited to 31 days.")
+            .Produces<GarminBridgeService.BackfillResult>(200).ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         
         // Add DateQueryFilter to all routes below, handles date validation and sets date to today by default if no param given
         RouteGroupBuilder dated = group.MapGroup(string.Empty).AddEndpointFilter(DateQueryFilter.ResolveDate);

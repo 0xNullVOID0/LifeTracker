@@ -16,9 +16,7 @@ public partial class GarminBridgeService
         try
         {
             // Check if a record already exists for this date including possible child HeartRateSamples
-            var existing = await context.DailyHeartRates
-                .Include(d => d.Samples)
-                .FirstOrDefaultAsync(d => d.Date == dailyHeart.Date);
+            var existing = await context.DailyHeartRates.Include(d => d.Samples).FirstOrDefaultAsync(d => d.Date == dailyHeart.Date);
 
             if (existing is not null)
             {
@@ -43,8 +41,7 @@ public partial class GarminBridgeService
         }
         catch (DbUpdateException ex)
         {
-            logger.LogError(ex, "Database error occurred while trying to save/update DailyHeartRate for date {Date}.",
-                dailyHeart.Date);
+            logger.LogError(ex, "Database error occurred while trying to save/update DailyHeartRate for date {Date}", dailyHeart.Date);
             throw;
         }
     }
@@ -86,11 +83,13 @@ public partial class GarminBridgeService
                 context.DailySleeps.Add(dailySleep);
             }
 
-            // map incoming DTOs into a lookup dictionary by timestamp
-            var incomingSamples = heartRates?.ToDictionary(
-                v => DateTimeOffset.FromUnixTimeMilliseconds(v.StartGmt), //TODO timezones
-                v => v.Value
-            ) ?? new Dictionary<DateTimeOffset, int>();
+            // map incoming DTOs into a lookup dictionary by timestamp and skip samples without a heart rate reading (the bridge emits null value on gaps)
+            var incomingSamples = heartRates?
+                .Where(v => v.Value.HasValue)
+                .ToDictionary(
+                    v => DateTimeOffset.FromUnixTimeMilliseconds(v.StartGmt), //TODO timezones
+                    v => v.Value!.Value
+                ) ?? new Dictionary<DateTimeOffset, int>();
 
             if (incomingSamples.Count > 0)
             {

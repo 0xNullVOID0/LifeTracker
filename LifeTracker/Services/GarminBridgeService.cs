@@ -119,14 +119,33 @@ public partial class GarminBridgeService(
         days = Math.Clamp(days, 1,
             31); // cap backfill to 1 month to prevent overloading the Garmin API and getting rate limited. TODO add slower background task later for syncing long term profile data
         DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
-        int synced = 0;
-        int empty = 0;
+        return await SyncDateRange(today.AddDays(-(days - 1)), today);
+    }
 
-        // Loop from oldest to today for most organic data entry and prevent possible conflicts as best as possible
-        for (var i = days - 1; i >= 0; i--)
+    // Syncs a specific date range through the bridge into the database
+    // Both dates are optional and defaults to today. Omitted end defaults to the start date, omitted start defaults to the end date,
+    public async Task<BackfillResult> SyncDateRange(DateOnly? start = null, DateOnly? end = null)
+    {
+        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (start is null && end is null)
+            start = today;
+        start ??= end!.Value; // only end given, sync that single day
+        end ??= start;        // only start given, sync that single day
+
+        DateOnly rangeStart = start!.Value, rangeEnd = end!.Value;
+
+        if (rangeEnd < rangeStart)
+            throw new ArgumentException($"End date ({rangeEnd:yyyy-MM-dd}) must not be before start date ({rangeStart:yyyy-MM-dd}).");
+        if (rangeEnd > today)
+            throw new ArgumentException($"Cannot sync future data. The most recent syncable date is today ({today:yyyy-MM-dd}).");
+        if ((rangeEnd.ToDateTime(TimeOnly.MinValue) - rangeStart.ToDateTime(TimeOnly.MinValue)).Days + 1 > 31)
+            throw new ArgumentException($"Ranges are limited to 31 days at a time to prevent rate limiting by the Garmin API.");
+
+        int synced = 0, empty = 0;
+
+        // Loop from oldest to newest for most organic data entry and prevent possible conflicts as best as possible
+        for (DateOnly date = rangeStart; date <= rangeEnd; date = date.AddDays(1))
         {
-            var date = today.AddDays(-i);
-
             try
             {
                 GarminDay? day = await SyncAllDataByDay(date);
@@ -135,7 +154,7 @@ public partial class GarminBridgeService(
             }
             catch (HttpRequestException ex)
             {
-                logger.LogWarning(ex, "Backfill stopped at {Date}", date);
+                logger.LogWarning(ex, "Range sync stopped at {Date}", date);
                 return new BackfillResult(synced, empty, StoppedAt: date, Error: ex.Message);
             }
 

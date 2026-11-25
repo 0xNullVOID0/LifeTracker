@@ -49,7 +49,8 @@ public sealed record DailySleepDTO
 
 public sealed record GarminTimeSampleDTO
 {
-    [JsonPropertyName("value")] public int Value { get; set; }
+    // Garmin omits heart rate readings on gaps, the bridge then emits a null value so make nullable to prevent errors
+    [JsonPropertyName("value")] public int? Value { get; set; }
 
     [JsonPropertyName("startGMT")] public long StartGmt { get; set; }
 }
