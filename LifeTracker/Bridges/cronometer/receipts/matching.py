@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
+from receipts.normalize import product_override, store_search_terms
+
 # Only these receipt categories are worth searching. Deposit/service lines
 # ("+STATIEGELD") and non-groceries scan as "other" and are skipped with a reason.
 SEARCHABLE_CATEGORIES = ("food", "beverage")
@@ -78,23 +80,24 @@ def enrich_receipt(
             })
             continue
 
-        # Two query spellings: the model's cleaned name first, the verbatim line
-        # as fallback. Order matters — the name is what the model understood.
-        queries = list(dict.fromkeys(q for q in (_name_query(item), _raw_query(item)) if q))
-
-        cand: list[dict] = []
-        seen: set[Any] = set()
-        for q in queries:
-            if len(cand) >= candidates:
-                break
-            for hit in search_fn(q):
-                fsrc = hit.get("food_source_id")
-                if fsrc is None or fsrc in seen:
-                    continue
-                seen.add(fsrc)
-                cand.append({**hit, "query": q, "nutrients": None})
-                if len(cand) >= candidates:
-                    break
+        pinned = product_override(item.get("raw_text"), item.get("name"))
+        if pinned:
+            # Known line: the exact DB row, no search needed.
+            log.info("pinned item=%r food_source_id=%s name=%r",
+                     item.get("raw_text"), pinned["food_source_id"], pinned["name"])
+            cand = [{
+                "food_id": None,
+                "food_source_id": pinned["food_source_id"],
+                "name": pinned["name"],
+                "measure_desc": "",
+                "score": 0,
+                "source": pinned.get("source", ""),
+                "type": "FOOD",
+                "query": "override",
+                "nutrients": None,
+            }]
+        else:
+            cand = _search_candidates(item, store_terms, search_fn, candidates)
 
         for c in cand:
             c["nutrients"] = nutrients_fn(c["food_source_id"])
