@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-WORKDIR /
+WORKDIR /app
 
 # install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
@@ -19,4 +19,4 @@ RUN mkdir -p /data/cronometer-mcp
 
 EXPOSE 9003
 
-CMD ["uv", "run", "uvicorn", "cronometer_connector:app", "--host", "0.0.0.0", "--port", "9003"]
+CMD ["/app/.venv/bin/uvicorn", "cronometer_connector:app", "--host", "0.0.0.0", "--port", "9003"]

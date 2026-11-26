@@ -363,6 +363,7 @@ MigrationBackup/
 FodyWeavers.xsd
 
 # Custom
+/.env
 docker-compose.override.yml
 .idea
 .vs

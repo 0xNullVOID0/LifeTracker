@@ -1,4 +1,4 @@
-"""Cronometer API client: web-login auth plus the REST food search.
+"""Cronometer API client: GWT-RPC web-login auth plus the REST food search.
 
 Trimmed to what the receipt nutrition bridge needs: the GWT session
 plumbing (login, authenticate, auth token, cookie persistence) and
