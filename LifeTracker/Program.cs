@@ -65,6 +65,7 @@ builder.Services.AddOpenApi(options =>
         {
             new() { Name = "Garmin" },
             new() { Name = "RoomClimate" },
+            new() { Name = "Cronometer" },
             new() { Name = "Buienradar" },
             new() { Name = "ActivityWatch" },
             new() { Name = "Auth" }
@@ -101,6 +102,17 @@ builder.Services.AddHttpClient<GarminBridgeService>(client =>
     var apiKey = builder.Configuration[$"{GarminBridgeOptions.Section}:ApiKey"];
     if (!string.IsNullOrWhiteSpace(apiKey))
         client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", apiKey);
+});
+
+builder.Services.Configure<CronometerBridgeOptions>(builder.Configuration.GetSection(CronometerBridgeOptions.Section));
+builder.Services.AddHttpClient<CronometerBridgeService>(client =>
+{
+    client.BaseAddress = builder.Configuration.GetRequiredUri("APIs:Cronometer");
+
+    // same X-API-Key auth as the Garmin python bridge
+    var cronometerKey = builder.Configuration[$"{CronometerBridgeOptions.Section}:ApiKey"];
+    if (!string.IsNullOrWhiteSpace(cronometerKey))
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", cronometerKey);
 });
 
 // skip DB setup if in test environment due to conflicts 
@@ -184,6 +196,7 @@ api.MapBuienradarEndpoints();
 api.MapGarminEndpoints();
 api.MapActivityWatchEndpoints();
 api.MapRoomClimateEndpoints();
+api.MapCronometerEndpoints();
 
 
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))

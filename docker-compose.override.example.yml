@@ -3,6 +3,7 @@
 #
 #   copy docker-compose.override.example.yml docker-compose.override.yml
 #   docker compose --profile garmin up -d db garmin_bridge
+#   docker compose --profile cronometer up -d db cronometer_bridge
 #
 # Skip override even if the file exists: docker compose -f docker-compose.yml up
 
@@ -13,3 +14,7 @@ services:
     environment:
       # Same string as GarminBridge:ApiKey in appsettings.Development.json
       GARMIN_BRIDGE_API_KEY: DefaultDemoPlaceholderApiKeyForGarminBridge
+
+  cronometer_bridge:
+    ports:
+      - "127.0.0.1:9003:9003"

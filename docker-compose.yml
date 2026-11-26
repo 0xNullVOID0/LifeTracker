@@ -38,6 +38,24 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  cronometer_bridge:
+    profiles: ["cronometer"]
+    build:
+      context: ./LifeTracker/Bridges/cronometer
+    env_file:
+      - path: ./LifeTracker/Bridges/cronometer/.env
+        required: false
+    environment:
+      CRONOMETER_BRIDGE_API_KEY: ${CRONOMETER_BRIDGE_API_KEY:-DefaultDemoPlaceholderApiKeyForCronometerBridge}
+    volumes:
+      - cronometer_sessions:/data/cronometer-mcp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9003/cronometer/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -54,6 +72,8 @@ services:
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=lifetracker;Username=postgres;Password=mysecretpassword
       APIs__GarminConnect: http://garmin_bridge:9002/garmin/
       GarminBridge__ApiKey: "DefaultDemoPlaceholderApiKeyForGarminBridge"
+      APIs__Cronometer: http://cronometer_bridge:9003/cronometer/
+      CronometerBridge__ApiKey: ${CRONOMETER_BRIDGE_API_KEY:-DefaultDemoPlaceholderApiKeyForCronometerBridge}
       JWT__Key: "DefaultDemoPlaceholderSecretKeyForLifeTrackerJWT" 
       JWT__Issuer: "LifeTrackerAPI"
       JWT__Audience: "LifeTrackerClient"
@@ -64,8 +84,12 @@ services:
       garmin_bridge:
         condition: service_healthy
         required: false
+      cronometer_bridge:
+        condition: service_healthy
+        required: false
     restart: unless-stopped
 
 volumes:
   lifetracker_pgdata:
   garmin_tokens:
+  cronometer_sessions:
