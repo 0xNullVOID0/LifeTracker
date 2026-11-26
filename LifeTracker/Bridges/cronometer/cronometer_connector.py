@@ -34,6 +34,7 @@ from api import (
     SessionExpiredError,
 )
 from receipts.artifacts import new_run_id, save_receipt_run
+from receipts.cache import JsonCache
 from receipts.scanner import ReceiptScanError, scan_receipt
 from receipts.matching import HITS_PER_QUERY, MAX_SEARCHES_PER_ITEM, enrich_receipt
 
@@ -63,14 +64,37 @@ class _Sessions:
 
 _sessions = _Sessions()
 
+# Caches are built lazily so tests and env changes take effect after import.
+_caches: dict[str, JsonCache] = {}
+
+def _cache(name: str) -> JsonCache:
+    if name not in _caches:
+        # 0 = never expire; a food you buy does not leave the DB.
+        ttl_days = float(os.getenv("CRONOMETER_CACHE_TTL_DAYS", "0"))
+        _caches[name] = JsonCache(name, ttl_days * 86400)
+    return _caches[name]
+
+def _search_cache() -> JsonCache:
+    return _cache("food-search")
+
+
+def _nutrients_cache() -> JsonCache:
+    return _cache("nutrients")
+
 def _find_foods(query: str) -> list[dict]:
+    key = query.strip().lower()
+    cached = _search_cache().get(key)
+    if cached is not None:
+        log.info("food_search query=%r cache=hit hits=%d", query, len(cached))
+        return cached
     with _sessions.lock:
         if _sessions.gwt is None:
             _sessions.gwt = CronometerClient()
         started = time.monotonic()
         try:
             hits = _sessions.gwt.find_foods(query, HITS_PER_QUERY)
-            log.info("food_search query=%r hits=%d ms=%d", query, len(hits), _ms(started))
+            log.info("food_search query=%r cache=miss hits=%d ms=%d", query, len(hits), _ms(started))
+            _search_cache().set(key, hits)
             return hits
         except SessionExpiredError as exc:
             log.warning("food_search query=%r session expired", query)
@@ -80,13 +104,18 @@ def _find_foods(query: str) -> list[dict]:
             raise HTTPException(status_code=502, detail="Cronometer food search failed") from exc
 
 def _get_nutrients(food_source_id: int) -> dict:
+    cached = _nutrients_cache().get(str(food_source_id))
+    if cached is not None:
+        log.info("nutrients food_source_id=%s cache=hit", food_source_id)
+        return cached
     with _sessions.lock:
         if _sessions.mobile is None:
             _sessions.mobile = MobileCronometerClient()
         started = time.monotonic()
         try:
             result = _sessions.mobile.get_food_nutrients(food_source_id, 100.0)
-            log.info("nutrients food_source_id=%s ms=%d", food_source_id, _ms(started))
+            log.info("nutrients food_source_id=%s cache=miss ms=%d", food_source_id, _ms(started))
+            _nutrients_cache().set(str(food_source_id), result)
             return result
         except MobileCronometerError:
             log.warning("nutrients food_source_id=%s mobile API failed", food_source_id)
