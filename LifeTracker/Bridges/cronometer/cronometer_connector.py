@@ -18,8 +18,10 @@ CRONOMETER_DATA_DIR (cookie persistence), OPENROUTER_API_KEY (receipt scan).
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import threading
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -31,10 +33,17 @@ from api import (
     MobileCronometerError,
     SessionExpiredError,
 )
+from receipts.artifacts import new_run_id, save_receipt_run
 from receipts.scanner import ReceiptScanError, scan_receipt
-from receipts.matching import HITS_PER_QUERY, enrich_receipt
+from receipts.matching import HITS_PER_QUERY, MAX_SEARCHES_PER_ITEM, enrich_receipt
 
 load_dotenv()
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+log = logging.getLogger("cronometer_bridge")
 
 app = FastAPI(title="Cronometer Bridge", openapi_url=None)
 
@@ -58,23 +67,35 @@ def _find_foods(query: str) -> list[dict]:
     with _sessions.lock:
         if _sessions.gwt is None:
             _sessions.gwt = CronometerClient()
+        started = time.monotonic()
         try:
-            return _sessions.gwt.find_foods(query, HITS_PER_QUERY)
+            hits = _sessions.gwt.find_foods(query, HITS_PER_QUERY)
+            log.info("food_search query=%r hits=%d ms=%d", query, len(hits), _ms(started))
+            return hits
         except SessionExpiredError as exc:
+            log.warning("food_search query=%r session expired", query)
             raise HTTPException(status_code=502, detail="Cronometer session expired") from exc
         except (RuntimeError, requests.RequestException) as exc:
+            log.warning("food_search query=%r failed: %s", query, type(exc).__name__)
             raise HTTPException(status_code=502, detail="Cronometer food search failed") from exc
 
 def _get_nutrients(food_source_id: int) -> dict:
     with _sessions.lock:
         if _sessions.mobile is None:
             _sessions.mobile = MobileCronometerClient()
+        started = time.monotonic()
         try:
-            return _sessions.mobile.get_food_nutrients(food_source_id, 100.0)
+            result = _sessions.mobile.get_food_nutrients(food_source_id, 100.0)
+            log.info("nutrients food_source_id=%s ms=%d", food_source_id, _ms(started))
+            return result
         except MobileCronometerError:
+            log.warning("nutrients food_source_id=%s mobile API failed", food_source_id)
             raise HTTPException(status_code=502, detail="Cronometer mobile API failed")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+def _ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
 
 def _require_cronometer_credentials() -> None:
     if not (os.getenv("CRONOMETER_USERNAME") and os.getenv("CRONOMETER_PASSWORD")):
@@ -101,17 +122,20 @@ def health():
     return {"status": "ok"}
 
 
-def _scan_photo(photo: UploadFile) -> dict:
-    """Receipt photo -> structured receipt JSON (receipts/ scanner, OpenRouter)."""
+def _read_photo(photo: UploadFile) -> tuple[bytes, str]:
+    data = photo.file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty photo upload")
+    media_type = (photo.content_type or "").split(";")[0].strip().lower() or "image/jpeg"
+    return data, media_type
+
+
+def _scan_photo(data: bytes, media_type: str) -> dict:
+    """Receipt photo bytes -> structured receipt JSON (receipts/ scanner, OpenRouter)."""
     api_key = os.getenv("OPENROUTER_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY is not configured on the bridge")
 
-    data = photo.file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="Empty photo upload")
-
-    media_type = (photo.content_type or "").split(";")[0].strip().lower() or "image/jpeg"
     try:
         return scan_receipt(data, api_key=api_key, media_type=media_type)
     except ReceiptScanError as exc:
@@ -120,6 +144,16 @@ def _scan_photo(photo: UploadFile) -> dict:
         # Connection failure / timeout to OpenRouter: surface as 502, keep the
         # upstream response body out of the error text the .NET filter forwards.
         raise HTTPException(status_code=502, detail="OpenRouter scan connection failed") from exc
+
+
+def _save_artifacts(run_id: str, data: bytes, media_type: str, payload: dict) -> None:
+    """Persist photo + result for later inspection; never fails the request."""
+    try:
+        path = save_receipt_run(run_id, data, media_type, payload)
+    except OSError as exc:
+        log.warning("artifact save failed run=%s: %s", run_id, exc)
+        return
+    log.info("artifacts saved run=%s json=%s image=%s", run_id, path.name, path.with_suffix("").name)
 
 
 @app.post("/cronometer/receipts/scan/nutrition")
@@ -133,6 +167,38 @@ def receipts_scan_nutrition(photo: UploadFile = File(...), _auth=Depends(require
     are ambiguous abbreviations.
     """
     # TODO item translation when it suits for better crono results, "EIEREN" -> "EGGS", '1 AH WATER KZH 0,47' -> "Sparkling water"
-    _require_cronometer_credentials()
-    scan = _scan_photo(photo)
-    return enrich_receipt(scan, search_fn=_find_foods, nutrients_fn=_get_nutrients)
+    run_id = new_run_id()
+    started = time.monotonic()
+    data, media_type = _read_photo(photo)
+    log.info(
+        "receipt request run=%s file=%r bytes=%d media=%s searches_per_item=%d",
+        run_id, photo.filename, len(data), media_type, MAX_SEARCHES_PER_ITEM,
+    )
+
+    try:
+        _require_cronometer_credentials()
+        scan = _scan_photo(data, media_type)
+        receipt = scan.get("receipt") or {}
+        log.info(
+            "receipt scanned run=%s store=%r purchased_at=%r items=%d ms=%d",
+            run_id, receipt.get("store"), receipt.get("purchased_at"),
+            len(scan.get("items") or []), _ms(started),
+        )
+        enriched = enrich_receipt(scan, search_fn=_find_foods, nutrients_fn=_get_nutrients)
+    except HTTPException as exc:
+        log.warning("receipt failed run=%s status=%d detail=%s ms=%d",
+                    run_id, exc.status_code, exc.detail, _ms(started))
+        raise
+    except Exception:
+        log.exception("receipt crashed run=%s ms=%d", run_id, _ms(started))
+        raise
+
+    _save_artifacts(run_id, data, media_type, enriched)
+    items = enriched.get("items") or []
+    log.info(
+        "receipt done run=%s items=%d candidates=%d skipped=%d ms=%d",
+        run_id, len(items), sum(len(item["candidates"]) for item in items),
+        len(enriched.get("skipped") or []), _ms(started),
+    )
+    return enriched
+

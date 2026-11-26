@@ -10,10 +10,13 @@ the major macros or the full nutrient list from the same payload.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Callable
 
 from receipts.normalize import product_override, store_search_terms
+
+log = logging.getLogger("cronometer_bridge.matching")
 
 # Only these receipt categories are worth searching. Deposit/service lines
 # ("+STATIEGELD") and non-groceries scan as "other" and are skipped with a reason.
@@ -24,9 +27,16 @@ SEARCHABLE_CATEGORIES = ("food", "beverage")
 # query produced fewer.
 HITS_PER_QUERY = 10
 
+# Searches per receipt item. Start at 2 (name + first store spelling); 3 adds
+# the verbatim receipt line. Each extra search costs one REST call per item.
+MAX_SEARCHES_PER_ITEM = 2
+
 
 def _name_query(item: dict) -> str:
-    name = (item.get("name") or "").strip()
+    # Known receipt lines ('AH WATER KZH') use their pinned food name;
+    # everything else uses the model's cleaned name.
+    pinned = product_override(item.get("raw_text"), item.get("name"))
+    name = pinned["name"] if pinned else (item.get("name") or "")
     return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
 
 
@@ -50,6 +60,61 @@ def _raw_query(item: dict) -> str:
     return " ".join(kept)
 
 
+def _store_query(term: str, item: dict, store_terms: list[str]) -> str:
+    """Store spelling + cleaned item name, e.g. 'ah milk'.
+
+    Cronometer indexes house brands under the chain name, so the same product
+    may only be reachable this way ('Ah halfvolle melk' is not a hit for
+    'melk' alone). Empty when the name already carries any store spelling:
+    the model sometimes writes 'AH Eggs', and prefixing again would search
+    'ah ah eggs'.
+    """
+    name = _name_query(item)
+    if not name or any(re.search(rf"\b{re.escape(t)}\b", name) for t in store_terms):
+        return ""
+    return f"{term} {name}"
+
+
+def _search_candidates(
+    item: dict,
+    store_terms: list[str],
+    search_fn: Callable[[str], list[dict]],
+    candidates: int,
+) -> list[dict]:
+    """Food candidates for one receipt line from the query spellings."""
+    # Query spellings, most trustworthy first. Capped at MAX_SEARCHES_PER_ITEM
+    # (2 to start): the cleaned name, then the first store spelling, which
+    # is 'ah' for Albert Heijn. The verbatim line and the longer store
+    # spellings are dropped to keep the scan fast; raise the cap to add them.
+    queries = list(dict.fromkeys(
+        q for q in (
+            _name_query(item),
+            *(_store_query(term, item, store_terms) for term in store_terms),
+            _raw_query(item),
+        ) if q
+    ))[:MAX_SEARCHES_PER_ITEM]
+
+    cand: list[dict] = []
+    seen: set[Any] = set()
+    # Even share of the budget per query, so a house-brand spelling still
+    # gets searched when the generic name query already fills the list.
+    share = max(1, -(-candidates // len(queries)))
+    for q in queries:
+        added = 0
+        hits = search_fn(q)
+        log.info("search item=%r query=%r hits=%d", item.get("raw_text"), q, len(hits))
+        for hit in hits:
+            if len(cand) >= candidates or added >= share:
+                break
+            fsrc = hit.get("food_source_id")
+            if fsrc is None or fsrc in seen:
+                continue
+            seen.add(fsrc)
+            cand.append({**hit, "query": q, "nutrients": None})
+            added += 1
+    return cand
+
+
 def enrich_receipt(
     scan: dict,
     *,
@@ -70,6 +135,8 @@ def enrich_receipt(
     skipped: list[dict] = []
 
     # TODO: translate receipt item names (mostly Dutch) to English before the Cronometer search — the food DB is English-first, so Dutch names rarely match. Remove once receipt text is translated (e.g. in the scanner stage) or this matching accepts Dutch.
+
+    store_terms = store_search_terms((scan.get("receipt") or {}).get("store"))
 
     for item in scan.get("items", []):
         if item.get("category") not in SEARCHABLE_CATEGORIES:
