@@ -18,6 +18,8 @@ Data collection is just step one. The real power comes from combining long-term 
 
 Right now **Garmin(heart/sleep/stress) + local room climate + weather** are the most developed, plus the first small derived metric from external API data (**Awake window** from sleep). ActivityWatch is disabled in demo due to least focus and also privacy concerns for making that public till curated slice or Seeder is made, rest of the data is a 1 week slice for Garmin and climate data from 11th till now which i'm fine with sharing.
 
+**Grocery receipt scanning** turns a receipt photo into recognized items and Cronometer food matches with nutrition info and detailed micro nutrients if available(NCCDB).
+
 > [!IMPORTANT]
 > **For Reviewers:** This is a **personal** stack built around specific hardware, accounts, and live data streams. Because it is designed solely for a single-user(as of now), reviewers will not have a matching Garmin watch, ActivityWatch instance, or physical ESP32 with climate sensor.
 >
