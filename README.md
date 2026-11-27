@@ -118,7 +118,15 @@ Bridge health is then on the container network (`http://garmin_bridge:9002/garmi
 
 Run the API from Visual Studio: start `db` (and the bridge profile if you need sync), set `JWT:Key` / `JWT:Password` in user secrets. `appsettings.json` leaves them empty on purpose.
 
-### Cronometer (optional)
+### Receipt Scanning & Nutrition (optional)
+
+In Scalar, use `POST /api/cronometer/receipts/scan/nutrition` with a JWT bearer token and a multipart file field named `photo`. The bridge sends the photo to OpenRouter to extract receipt details and line items, then looks up food matches and nutrient profiles in Cronometer.
+
+- The response includes receipt metadata, recognized items with food candidates, and skipped lines such as bottle deposits. Candidates include nutrient amounts and units on a **per-100 g basis**, not totals for the receipt or the amount eaten. Review the match before using the values; the endpoint does not write to a Cronometer diary.
+- The bridge uses up to two searches per item, with the item name first and a store-specific spelling or receipt-text fallback when available. Known items can bypass search; for example, `AH WATER KZH` maps directly to NCCDB's `Sparkling Water, Unsweetened` (`463578`).
+- The API admits **3 scans per rolling hour and 15 per rolling 24 hours**, shared across callers on each API instance. Over-limit requests return `429 Too Many Requests` with `Retry-After` in seconds. An admitted scan counts even if the bridge fails; the quota resets on API restart and is not shared across replicas.
+
+**Local Docker Compose**
 
 Set `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` in `LifeTracker/Bridges/cronometer/.env` using the sidecar's `.env.example` as a reference. Set `CRONOMETER_BRIDGE_API_KEY` in the root `.env` to override the shared Compose demo key.
 
@@ -126,11 +134,17 @@ Set `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` in `L
 docker compose --profile cronometer up --build -d
 ```
 
-The authenticated `POST /api/cronometer/receipts/scan/nutrition` takes a multipart `photo`. The bridge sends the photo to OpenRouter and returns Cronometer food candidates with per-100 g nutrients. Port 9003 stays private unless you use the local override. Compose checks sidecar liveness at `/cronometer/health`; that check does not contact the providers.
-
-Every scan writes `<run-id>.<ext>` (the photo) and `<run-id>.json` (the returned payload) under `/data/cronometer-mcp/logs` in the `cronometer_sessions` volume (or `CRONOMETER_LOG_DIR`), and logs one line per search and nutrient call. Logs are not pruned automatically. Read them with `docker compose logs cronometer_bridge` or `docker compose exec cronometer_bridge ls /data/cronometer-mcp/logs`.
+Port 9003 stays private unless you use the local override. Compose checks sidecar liveness at `/cronometer/health`; that check does not contact the providers.
 
 For a host-run .NET API, use the local Compose override to publish 9003 on loopback. Set the same shared key in .NET user secrets as `CronometerBridge:ApiKey`; Development already defaults to the demo key.
+
+**Azure App Service**
+
+The deployment image runs the API and the Python bridge in the same container. Set `APIs__Cronometer=http://127.0.0.1:9003/cronometer/`. Set `CronometerBridge__ApiKey` and `CRONOMETER_BRIDGE_API_KEY` to the same generated secret, and add `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` as App Service environment variables. Do not use the demo bridge key on a public host. The bridge restarts independently if it crashes, so the site can stay up while scans are unavailable.
+
+**Cache & Privacy**
+
+Search results and nutrient profiles are cached separately under `CRONOMETER_DATA_DIR/cache` (or `CRONOMETER_CACHE_DIR`). Entries do not expire by default, but each cache has a size cap. The bridge also saves the original photo and enriched JSON for successful scans under `CRONOMETER_DATA_DIR/logs` (or `CRONOMETER_LOG_DIR`) and logs cache hits and misses. Receipt artifacts may contain personal data and are not automatically pruned. In Compose, the default data directory is `/data/cronometer-mcp` on the `cronometer_sessions` volume; use `docker compose logs cronometer_bridge` for runtime logs. In Azure it is `/home/data/cronometer`; persistence across restarts depends on App Service storage being enabled.
 
 ## Auth
 
@@ -174,6 +188,7 @@ Dated(date param) Garmin endpoints use a neat shared routing abstraction pipelin
 | GET/POST | `/api/buienradar` | GET from DB, POST pulls the feed |
 | POST | `/api/room-climate` | ESP32 ingest |
 | GET/POST | `/api/activity-watch` | GET from DB; `POST /sync/all` and `/sync/new` need local AW |
+| POST | `/api/cronometer/receipts/scan/nutrition` | JWT + multipart `photo`; returns food matches and per-100 g nutrients |
 
 Complete overview of all routes with OpenAPI documentation are in Scalar.
 
@@ -191,6 +206,7 @@ docker-compose.override.yml          # local-only; host-bind the bridge
 │   ├── Services/                    # Core business and persistence logic
 │   ├── Bridges/
 │   │   ├── garmin_bridge/           # Python FastAPI bridge/sidecar
+│   │   ├── cronometer/              # Python FastAPI receipt scanner and nutrition bridge
 │   │   └── ESP32RoomClimate/        # C++ .ino firmware + secrets.example
 │   └── Dockerfile
 └── LifeTracker.Tests/               # WebApplicationFactory + mapper/persistence tests
