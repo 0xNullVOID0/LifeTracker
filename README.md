@@ -116,6 +116,20 @@ Bridge health is then on the container network (`http://garmin_bridge:9002/garmi
 
 Run the API from Visual Studio: start `db` (and the bridge profile if you need sync), set `JWT:Key` / `JWT:Password` in user secrets. `appsettings.json` leaves them empty on purpose.
 
+### Cronometer (optional)
+
+Set `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` in `LifeTracker/Bridges/cronometer/.env` using the sidecar's `.env.example` as a reference. Set `CRONOMETER_BRIDGE_API_KEY` in the root `.env` to override the shared Compose demo key.
+
+```bash
+docker compose --profile cronometer up --build -d
+```
+
+The authenticated `POST /api/cronometer/receipts/scan/nutrition` takes a multipart `photo`. The bridge sends the photo to OpenRouter and returns Cronometer food candidates with per-100 g nutrients. Port 9003 stays private unless you use the local override. Compose checks sidecar liveness at `/cronometer/health`; that check does not contact the providers.
+
+Every scan writes `<run-id>.<ext>` (the photo) and `<run-id>.json` (the returned payload) under `/data/cronometer-mcp/logs` in the `cronometer_sessions` volume (or `CRONOMETER_LOG_DIR`), and logs one line per search and nutrient call. Logs are not pruned automatically. Read them with `docker compose logs cronometer_bridge` or `docker compose exec cronometer_bridge ls /data/cronometer-mcp/logs`.
+
+For a host-run .NET API, use the local Compose override to publish 9003 on loopback. Set the same shared key in .NET user secrets as `CronometerBridge:ApiKey`; Development already defaults to the demo key.
+
 ## Auth
 
 | Who                             | How                                                                                                                                               |

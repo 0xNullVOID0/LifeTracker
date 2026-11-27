@@ -34,19 +34,41 @@ COPY . .
 WORKDIR /src/LifeTracker
 RUN dotnet publish "LifeTracker.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
+# --- Cronometer bridge (embedded sidecar) ---
+# Same base as the runtime stage: Ubuntu noble ships Python 3.12, so the venv links to a system interpreter 
+# instead of a copied tree with a mismatched OpenSSL. WORKDIR matches the runtime path so the venv shebangs stay valid.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS bridge
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 python3.12-venv ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app/bridge
+COPY ["LifeTracker/Bridges/cronometer/pyproject.toml", "LifeTracker/Bridges/cronometer/uv.lock", "./"]
+RUN uv sync --frozen --no-dev --python /usr/bin/python3.12
+COPY LifeTracker/Bridges/cronometer/ ./
+
 # --- Runtime Stage ---
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# Install system dependencies required by PostgreSQL/Npgsql (like GSSAPI)
+# Install system dependencies required by PostgreSQL/Npgsql (like GSSAPI),
+# plus Python 3.12 for the embedded Cronometer bridge.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgssapi-krb5-2 \
+    python3.12 python3.12-venv \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/publish .
 COPY --from=frontend /web/dist ./wwwroot
 
+COPY --from=bridge /app/bridge /app/bridge
+COPY ["LifeTracker/docker-entrypoint.sh", "/usr/local/bin/docker-entrypoint.sh"]
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Cookie/cache storage for the bridge; App Service persists /home.
+ENV CRONOMETER_DATA_DIR=/home/data/cronometer
+
 EXPOSE 8080
 # EXPOSE 8081 
 
-ENTRYPOINT ["dotnet", "LifeTracker.dll"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
