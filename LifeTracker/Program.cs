@@ -104,6 +104,7 @@ builder.Services.AddHttpClient<GarminBridgeService>(client =>
         client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", apiKey);
 });
 
+builder.Services.AddSingleton<ReceiptScanRateLimiter>();
 builder.Services.Configure<CronometerBridgeOptions>(builder.Configuration.GetSection(CronometerBridgeOptions.Section));
 builder.Services.AddHttpClient<CronometerBridgeService>(client =>
 {
