@@ -369,8 +369,8 @@ docker-compose.override.yml
 .vs
 /LifeTracker/logs/
 /LifeTracker/txt/
-/LifeTracker/Bridges/garmin_bridge/.env
-/LifeTracker/Bridges/garmin_bridge/.idea/
+/LifeTracker/Bridges/garmin/.env
+/LifeTracker/Bridges/garmin/.idea/
 /LifeTracker/Bridges/cronometer/.env
 /LifeTracker/Bridges/cronometer/logs/
 /LifeTracker/Services/HardwareMonitorService.cs

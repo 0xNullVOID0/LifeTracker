@@ -23,10 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Bridges\garmin_bridge\**\*">
+    <None Include="Bridges\garmin\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="Bridges\garmin_bridge\.env">
+    <None Update="Bridges\garmin\.env">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

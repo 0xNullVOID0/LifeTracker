@@ -16,14 +16,14 @@ services:
       timeout: 5s
       retries: 5
 
-  garmin_bridge:
+  garmin:
     profiles: ["garmin"]
     build:
-      context: ./LifeTracker/Bridges/garmin_bridge
+      context: ./LifeTracker/Bridges/garmin
       dockerfile: Dockerfile
     container_name: lifetracker-garmin-bridge
     env_file:
-      - path: ./LifeTracker/Bridges/garmin_bridge/.env
+      - path: ./LifeTracker/Bridges/garmin/.env
         required: false
     environment:
       GARMIN_TOKEN_DIR: /data/garminconnect
@@ -38,10 +38,11 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  cronometer_bridge:
+  cronometer:
     profiles: ["cronometer"]
     build:
       context: ./LifeTracker/Bridges/cronometer
+    container_name: lifetracker-cronometer-bridge
     env_file:
       - path: ./LifeTracker/Bridges/cronometer/.env
         required: false
@@ -70,9 +71,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Demo
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=lifetracker;Username=postgres;Password=mysecretpassword
-      APIs__GarminConnect: http://garmin_bridge:9002/garmin/
+      APIs__GarminConnect: http://garmin:9002/garmin/
       GarminBridge__ApiKey: "DefaultDemoPlaceholderApiKeyForGarminBridge"
-      APIs__Cronometer: http://cronometer_bridge:9003/cronometer/
+      APIs__Cronometer: http://cronometer:9003/cronometer/
       CronometerBridge__ApiKey: ${CRONOMETER_BRIDGE_API_KEY:-DefaultDemoPlaceholderApiKeyForCronometerBridge}
       JWT__Key: "DefaultDemoPlaceholderSecretKeyForLifeTrackerJWT" 
       JWT__Issuer: "LifeTrackerAPI"
@@ -81,10 +82,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      garmin_bridge:
+      garmin:
         condition: service_healthy
         required: false
-      cronometer_bridge:
+      cronometer:
         condition: service_healthy
         required: false
     restart: unless-stopped

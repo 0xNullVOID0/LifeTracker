@@ -109,12 +109,12 @@ Default compose env is **Demo**: Scalar has a Bearer token already, Garmin table
 ### Garmin (optional):
 Need Garmin account with actual data from a Garmin Smartwatch
 ```bash
-cp LifeTracker/Bridges/garmin_bridge/.env.example LifeTracker/Bridges/garmin_bridge/.env
+cp LifeTracker/Bridges/garmin/.env.example LifeTracker/Bridges/garmin/.env
 # GARMIN_EMAIL / GARMIN_PASSWORD
 docker compose --profile garmin up --build -d
 ```
 
-Bridge health is then on the container network (`http://garmin_bridge:9002/garmin/health`). Only bind 9002 on the host if you use the override file.
+Bridge health is then on the container network (`http://garmin:9002/health`). Only bind 9002 on the host if you use the override file.
 
 Run the API from Visual Studio: start `db` (and the bridge profile if you need sync), set `JWT:Key` / `JWT:Password` in user secrets. `appsettings.json` leaves them empty on purpose.
 
@@ -144,7 +144,7 @@ The deployment image runs the API and the Python bridge in the same container. S
 
 **Cache & Privacy**
 
-Search results and nutrient profiles are cached separately under `CRONOMETER_DATA_DIR/cache` (or `CRONOMETER_CACHE_DIR`). Entries do not expire by default, but each cache has a size cap. The bridge also saves the original photo and enriched JSON for successful scans under `CRONOMETER_DATA_DIR/logs` (or `CRONOMETER_LOG_DIR`) and logs cache hits and misses. Receipt artifacts may contain personal data and are not automatically pruned. In Compose, the default data directory is `/data/cronometer-mcp` on the `cronometer_sessions` volume; use `docker compose logs cronometer_bridge` for runtime logs. In Azure it is `/home/data/cronometer`; persistence across restarts depends on App Service storage being enabled.
+Search results and nutrient profiles are cached separately under `CRONOMETER_DATA_DIR/cache` (or `CRONOMETER_CACHE_DIR`). Entries do not expire by default, but each cache has a size cap. The bridge also saves the original photo and enriched JSON for successful scans under `CRONOMETER_DATA_DIR/logs` (or `CRONOMETER_LOG_DIR`) and logs cache hits and misses. Receipt artifacts may contain personal data and are not automatically pruned. In Compose, the default data directory is `/data/cronometer-mcp` on the `cronometer_sessions` volume; use `docker compose logs cronometer` for runtime logs. In Azure it is `/home/data/cronometer`; persistence across restarts depends on App Service storage being enabled.
 
 ## Auth
 
@@ -205,7 +205,7 @@ docker-compose.override.yml          # local-only; host-bind the bridge
 │   ├── Entities/                    # EF Core database models mapped to PostgreSQL
 │   ├── Services/                    # Core business and persistence logic
 │   ├── Bridges/
-│   │   ├── garmin_bridge/           # Python FastAPI bridge/sidecar
+│   │   ├── garmin/                  # Python FastAPI bridge/sidecar
 │   │   ├── cronometer/              # Python FastAPI receipt scanner and nutrition bridge
 │   │   └── ESP32RoomClimate/        # C++ .ino firmware + secrets.example
 │   └── Dockerfile
@@ -242,7 +242,7 @@ Still more tests to be written.
 | Postgres | compose / `ConnectionStrings__DefaultConnection` |
 | JWT | `JWT__Key`, `JWT__Issuer`, `JWT__Audience`, `JWT__Password` |
 | Bridge URL + key | `APIs__GarminConnect`, `GarminBridge__ApiKey` |
-| Garmin login | `LifeTracker/Bridges/garmin_bridge/.env` (gitignored). Tokens: `garmin_tokens` volume |
+| Garmin login | `LifeTracker/Bridges/garmin/.env` (gitignored). Tokens: `garmin_tokens` volume |
 | ESP32 | `ESP32__DeviceID`, `ESP32__APIkey` (names follow the options class) |
 
 Compose Demo values are placeholders. Do not reuse them on a public host.

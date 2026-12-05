@@ -31,7 +31,7 @@ public sealed class LifeTrackerApiFactory : WebApplicationFactory<Program>
                 
                 // set values so Program.cs doesn't crash in test env
                 ["ConnectionStrings:DefaultConnection"] = "Host=unused",
-                ["APIs:GarminConnect"] = "http://garmin-bridge/",
+                ["APIs:GarminConnect"] = "http://garmin/",
                 ["APIs:Buienradar"] = "http://buienradar-mock/",
                 ["APIs:ESP32RoomClimate"] = "http://esp32-mock/",
                 ["APIs:ActivityWatch:BaseUrl"] = "http://activitywatch-mock/"
