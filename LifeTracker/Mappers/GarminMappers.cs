@@ -44,8 +44,8 @@ public static class GarminMapping
             LightSleepSeconds = d.LightSleepSeconds,
             RemSleepSeconds = d.RemSleepSeconds,
             AwakeSleepSeconds = d.AwakeSleepSeconds,
-            AvgHeartRate = (int)d.AvgHeartRate,
-            AvgSleepStress = (int)d.AvgSleepStress,
+            AvgHeartRate = d.AvgHeartRate is double hr ? (int)hr : null,
+            AvgSleepStress = d.AvgSleepStress is double ss ? (int)ss : null,
         };
     }
 }

@@ -25,26 +25,27 @@ public sealed record DailySleepDTO
     [JsonPropertyName("sleepEndTimestampLocal")] 
     public long SleepEndTimestampLocal { get; set; }
 
+    // Garmin sends nulls for missing values, so no avgHeartRate when no sleep heart rate recorded
     [JsonPropertyName("sleepTimeSeconds")] 
-    public int SleepTimeSeconds { get; set; }
+    public int? SleepTimeSeconds { get; set; }
 
     [JsonPropertyName("deepSleepSeconds")] 
-    public int DeepSleepSeconds { get; set; }
+    public int? DeepSleepSeconds { get; set; }
 
     [JsonPropertyName("lightSleepSeconds")]
-    public int LightSleepSeconds { get; set; }
+    public int? LightSleepSeconds { get; set; }
 
     [JsonPropertyName("remSleepSeconds")] 
-    public int RemSleepSeconds { get; set; }
+    public int? RemSleepSeconds { get; set; }
 
     [JsonPropertyName("awakeSleepSeconds")]
-    public int AwakeSleepSeconds { get; set; }
+    public int? AwakeSleepSeconds { get; set; }
 
     [JsonPropertyName("avgHeartRate")] 
-    public double AvgHeartRate { get; set; }
+    public double? AvgHeartRate { get; set; }
 
     [JsonPropertyName("avgSleepStress")] 
-    public double AvgSleepStress { get; set; }
+    public double? AvgSleepStress { get; set; }
 }
 
 public sealed record GarminTimeSampleDTO

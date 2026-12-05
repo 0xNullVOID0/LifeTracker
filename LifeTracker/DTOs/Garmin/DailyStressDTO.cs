@@ -19,9 +19,9 @@ public sealed record DailyStressDTO
     [JsonPropertyName("endTimestampLocal")]
     public DateTime EndTimestampLocal { get; set; }
 
-    [JsonPropertyName("maxStressLevel")] public int MaxStressLevel { get; set; }
+    [JsonPropertyName("maxStressLevel")] public int? MaxStressLevel { get; set; }
 
-    [JsonPropertyName("avgStressLevel")] public int AvgStressLevel { get; set; }
+    [JsonPropertyName("avgStressLevel")] public int? AvgStressLevel { get; set; }
 
     [JsonPropertyName("stressChartValueOffset")]
     public int StressChartValueOffset { get; set; }

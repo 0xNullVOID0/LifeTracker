@@ -190,13 +190,13 @@ namespace LifeTracker.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Max")
+                    b.Property<int?>("Max")
                         .HasColumnType("integer");
 
-                    b.Property<int>("Min")
+                    b.Property<int?>("Min")
                         .HasColumnType("integer");
 
-                    b.Property<int>("RestingRate")
+                    b.Property<int?>("RestingRate")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -212,19 +212,19 @@ namespace LifeTracker.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
-                    b.Property<int>("AvgHeartRate")
+                    b.Property<int?>("AvgHeartRate")
                         .HasColumnType("integer");
 
-                    b.Property<int>("AvgSleepStress")
+                    b.Property<int?>("AvgSleepStress")
                         .HasColumnType("integer");
 
-                    b.Property<int>("AwakeSleepSeconds")
+                    b.Property<int?>("AwakeSleepSeconds")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("DeepSleepSeconds")
+                    b.Property<int?>("DeepSleepSeconds")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("EndGMT")
@@ -233,13 +233,13 @@ namespace LifeTracker.Migrations
                     b.Property<DateTimeOffset>("EndLocal")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("LightSleepSeconds")
+                    b.Property<int?>("LightSleepSeconds")
                         .HasColumnType("integer");
 
-                    b.Property<int>("RemSleepSeconds")
+                    b.Property<int?>("RemSleepSeconds")
                         .HasColumnType("integer");
 
-                    b.Property<int>("SleepTimeSeconds")
+                    b.Property<int?>("SleepTimeSeconds")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("StartGMT")
@@ -261,13 +261,13 @@ namespace LifeTracker.Migrations
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
-                    b.Property<int>("Average")
+                    b.Property<int?>("Average")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Max")
+                    b.Property<int?>("Max")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
