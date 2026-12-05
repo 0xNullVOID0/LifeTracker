@@ -63,7 +63,9 @@ COPY --from=frontend /web/dist ./wwwroot
 
 COPY --from=bridge /app/bridge /app/bridge
 COPY ["LifeTracker/docker-entrypoint.sh", "/usr/local/bin/docker-entrypoint.sh"]
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Strip any CRLF picked up from a Windows checkout, a CRLF shebang breaks exec
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Cookie/cache storage for the bridge; App Service persists /home.
 ENV CRONOMETER_DATA_DIR=/home/data/cronometer

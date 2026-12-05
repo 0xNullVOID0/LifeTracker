@@ -3,6 +3,10 @@
 ###############################################################################
 * text=auto
 
+# Linux container scripts must always keep LF endings; a CRLF shebang makes
+# `exec` fail with "no such file or directory" even though the file exists.
+*.sh text eol=lf
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #
