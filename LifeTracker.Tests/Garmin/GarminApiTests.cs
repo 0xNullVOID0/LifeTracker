@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using LifeTracker.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using static LifeTracker.Tests.Garmin.GarminTestHelpers;
 
@@ -15,11 +16,14 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.EnsureDeletedAsync();
         await db.Database.EnsureCreatedAsync(); // recreates it fresh after wipe
+
+        // Responses is static, so it outlives the per test class instance 
+        // Clearing here keeps each test's bridge setup self contained instead of relying on test execution order.
+        BridgeHandler.Responses.Clear();
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    // TODO add sync tests
     // TODO add timezone midnight few minute difference tests
     // TODO add json body check tests instead of only checking status code
 
@@ -192,6 +196,128 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
     {
         for (int i = 0; i < count; i++)
             yield return start.AddDays(i);
+    }
+    #endregion
+
+    #region /sync/heartrate
+    [Fact]
+    public async Task SyncHeartRate_ValidDate_Returns200()
+    {
+        var date = new DateOnly(2026, 8, 20);
+        MockBridgeHealth();
+        MockHeartRate(date, new HttpResponseMessage(HttpStatusCode.OK) { Content = CreateJsonContent("heartrate.json") });
+
+        var res = await _client.PostAsync($"/api/garmin/sync/heartrate?date={date:yyyy-MM-dd}", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        // sync returns the mapped entity it stored
+        Assert.False(string.IsNullOrEmpty(await res.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_NoDateParam_DefaultsToToday_Returns200()
+    {
+        // No date param -> filter resolves today from AppClock 
+        // mock that exact date so a default date change or missing resolution fails loudly instead of silently passing
+        DateOnly today = GetToday();
+        MockBridgeHealth();
+        MockHeartRate(today, new HttpResponseMessage(HttpStatusCode.OK) { Content = CreateJsonContent("heartrate.json") });
+
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_BridgeNoData_Returns204()
+    {
+        var date = new DateOnly(2026, 8, 20);
+        MockBridgeHealth();
+        MockHeartRate(date, new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        var res = await _client.PostAsync($"/api/garmin/sync/heartrate?date={date:yyyy-MM-dd}", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_NoDateParam_WithoutData_Returns204()
+    {
+        DateOnly today = GetToday();
+        MockBridgeHealth();
+        MockHeartRate(today, new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_MissingDay_Returns204()
+    {
+        var date = new DateOnly(2020, 1, 1);
+        MockBridgeHealth();
+        MockHeartRate(date, new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        var res = await _client.PostAsync($"/api/garmin/sync/heartrate?date={date:yyyy-MM-dd}", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_FutureDate_Returns400()
+    {
+        // rejected by DateQueryFilter before the bridge is contacted, so no mocks needed
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=2099-01-01", null);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_FaultyDateParam_Returns400()
+    {
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=aaa", null);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_ImpossibleDateParam_Returns400()
+    {
+        // queries non existent february 30th
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=2026-02-30", null);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_13thMonth_Returns400()
+    {
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=2026-13-13", null);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_WithoutJWT_Returns401()
+    {
+        var anon = factory.CreateClient();
+        var res = await anon.PostAsync("/api/garmin/sync/heartrate?date=2026-08-20", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_BridgeUnavailable_Returns503()
+    {
+        // sync routes check bridge health up front (unlike the GET routes)
+        MockBridgeHealth(HttpStatusCode.ServiceUnavailable);
+
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=2026-08-20", null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+    }
+
+    static void MockBridgeHealth(HttpStatusCode status = HttpStatusCode.OK) =>
+        BridgeHandler.Responses["health"] = new HttpResponseMessage(status);
+
+    static void MockHeartRate(DateOnly date, HttpResponseMessage response) =>
+        BridgeHandler.Responses[$"heartrate?date={date:yyyy-MM-dd}"] = response;
+
+    DateOnly GetToday()
+    {
+        using var scope = factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<AppClock>().Today();
     }
     #endregion
 }
