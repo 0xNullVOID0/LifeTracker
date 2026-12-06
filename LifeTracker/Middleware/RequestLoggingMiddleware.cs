@@ -5,18 +5,25 @@ namespace LifeTracker.Middleware;
 
 public class RequestLoggingMiddleware
 {
+    // Serilog routes this category to the console only, so the full body block in the "[API] ..." record stays out of the debug console and lands only in requests-*.txt.
+    public const string ConsoleLoggerCategory = "LifeTracker.Middleware.RequestLoggingMiddleware.Console";
+
     private readonly RequestDelegate _next;
     private readonly ILogger<RequestLoggingMiddleware> _logger;
+    private readonly ILogger _consoleLogger;
     private readonly int _maxBodyChars;
+    private readonly int _maxConsoleChars;
 
     public RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger,
-        IConfiguration? configuration = null)
+        ILoggerFactory loggerFactory, IConfiguration? configuration = null)
     {
         _next = next;
         _logger = logger;
+        _consoleLogger = loggerFactory.CreateLogger(ConsoleLoggerCategory);
 
         // logs the whole request body
         _maxBodyChars = configuration is not null && int.TryParse(configuration["RequestLogging:MaxBodyChars"], out var max) && max > 0 ? max : int.MaxValue;
+        _maxConsoleChars = configuration is not null && int.TryParse(configuration["RequestLogging:MaxConsoleChars"], out var consoleMax) && consoleMax > 0 ? consoleMax : 200;
     }
 
     // Add logging to every request and the response data sent back
@@ -80,6 +87,24 @@ public class RequestLoggingMiddleware
             status,
             elapsedMs,
             ReadResponseBody(context, buffer));
+
+        // Console gets only the summary line, capped at RequestLogging:MaxConsoleChars
+        _consoleLogger.Log(level, "{RequestSummary}",
+            BuildConsoleLine(request.Method, request.Path.Value ?? "", query, status, elapsedMs));
+    }
+
+    private string BuildConsoleLine(string method, string path, string query, int status, long elapsedMs)
+    {
+        var head = $"[API] {method} ";
+        var tail = $" - {status} in {elapsedMs}ms";
+        var middle = path + query;
+
+        // Trim the path/query first so status and timing always survive the cap
+        var budget = Math.Max(0, _maxConsoleChars - head.Length - tail.Length - 1);
+        if (middle.Length > budget)
+            middle = string.Concat(middle.AsSpan(0, budget), "…");
+
+        return head + middle + tail;
     }
 
     private string ReadResponseBody(HttpContext context, MemoryStream? buffer)

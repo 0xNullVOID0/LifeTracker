@@ -146,4 +146,52 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
     }
     #endregion
+
+    #region /sync/range
+    [Fact]
+    public async Task SyncRange_NoBridgeData_Returns200WithAllDaysEmpty()
+    {
+        BridgeHandler.Responses["health"] = new HttpResponseMessage(HttpStatusCode.OK);
+
+        // All heart/stress/sleep fetches return empty/204 for both days, so each day maps to a null GarminDay and counts as empty
+        string[] endpoints = ["heartrate", "stress", "sleep"];
+        foreach (DateOnly date in EnumerateDays(new DateOnly(2026, 8, 18), 2))
+            foreach (string endpoint in endpoints)
+                BridgeHandler.Responses[$"{endpoint}?date={date:yyyy-MM-dd}"] = new HttpResponseMessage(HttpStatusCode.NoContent);
+
+        var res = await _client.PostAsync("/api/garmin/sync/range?start=2026-08-18&end=2026-08-19", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        string body = await res.Content.ReadAsStringAsync();
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        Assert.Equal(0, doc.RootElement.GetProperty("synced").GetInt32());
+        Assert.Equal(2, doc.RootElement.GetProperty("empty").GetInt32());
+        Assert.Null(doc.RootElement.GetProperty("stoppedAt").GetString());
+    }
+
+    [Fact]
+    public async Task SyncRange_EndBeforeStart_Returns400()
+    {
+        BridgeHandler.Responses["health"] = new HttpResponseMessage(HttpStatusCode.OK);
+
+        // start date can't be later than end date
+        var res = await _client.PostAsync("/api/garmin/sync/range?start=2026-08-19&end=2026-08-18", null);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncRange_MoreThan31Days_Returns400()
+    {
+        BridgeHandler.Responses["health"] = new HttpResponseMessage(HttpStatusCode.OK);
+
+        var res = await _client.PostAsync("/api/garmin/sync/range?start=2026-07-01&end=2026-08-01", null);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    static IEnumerable<DateOnly> EnumerateDays(DateOnly start, int count)
+    {
+        for (int i = 0; i < count; i++)
+            yield return start.AddDays(i);
+    }
+    #endregion
 }
