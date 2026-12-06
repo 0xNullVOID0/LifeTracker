@@ -377,5 +377,6 @@ docker-compose.override.yml
 /LifeTracker/Services/GarminBridgeHostedService.cs
 /LifeTracker/Bridges/ESP32RoomClimate/secrets.h
 /LifeTracker/Bridges/ESP32RoomClimate/secrets.local.h
+/LifeTracker/Bridges/ESP32RoomClimate/build/
 /logs/
 /LifeTracker/Bridges/garmin/logs/

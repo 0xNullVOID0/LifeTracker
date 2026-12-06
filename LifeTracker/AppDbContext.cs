@@ -95,6 +95,9 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Humidity).HasColumnOrder(5);
             entity.Property(e => e.CreatedAt).HasColumnOrder(6);
             entity.Property(e => e.UpdatedAt).HasColumnOrder(7);
+
+            // Readings are append only and queried by day/range, so a BRIN index on the timestamps is far smaller than a B-tree for the same scans
+            entity.HasIndex(e => e.Timestamp).HasMethod("brin");
         });
 
         modelBuilder.Entity<BuienradarStationMeasurement>(entity =>

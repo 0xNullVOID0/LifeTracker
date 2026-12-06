@@ -1,13 +1,35 @@
 using LifeTracker.Entities.ESP32;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace LifeTracker.Services;
+
+// Raw shape of the SQL GROUP BY result; EF maps columns by name.
+internal sealed class MinuteBucket
+{
+    public DateTimeOffset Minute { get; set; }
+    public double CO2 { get; set; }
+    public double Temperature { get; set; }
+    public double Humidity { get; set; }
+}
 
 public class ESP32Service
 {
     private readonly HttpClient _httpClient;
     private readonly AppDbContext _context;
     private readonly ILogger<ESP32Service> _logger;
+
+    // Group and average the (15s) measurements into minutes on the DB side instead of fetching all the rows first and doing it in C#
+    // Less data over the wire and way less API memory, Postgres still scans the same rows
+    private const string minuteBucketSql = """
+        SELECT date_trunc('minute', m."Timestamp" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS "Minute",
+               avg(m."CO2") AS "CO2",
+               avg(m."Temperature") AS "Temperature",
+               avg(m."Humidity") AS "Humidity"
+        FROM "RoomClimateMeasurements" AS m WHERE m."Timestamp" >= @start 
+        AND (m."Timestamp" < @end OR (@includeEnd AND m."Timestamp" = @end))
+        GROUP BY 1 ORDER BY 1
+        """;
 
     public ESP32Service(HttpClient httpClient, AppDbContext context, ILogger<ESP32Service> logger)
     {
@@ -21,39 +43,33 @@ public class ESP32Service
         var start = new DateTimeOffset(date, TimeOnly.MinValue, TimeSpan.Zero);
         var end = new DateTimeOffset(date.AddDays(1), TimeOnly.MinValue, TimeSpan.Zero);
 
-        var data = await _context.RoomClimateMeasurements.AsNoTracking()
-            .Where(m => m.Timestamp >= start && m.Timestamp < end)
-            .OrderBy(m => m.Timestamp).ToListAsync();
-
-        return AverageToMinute(data);
+        // A UTC day, half-open (00:00, next 00:00) a row at 00:00 on the 7th counts for the 7th only, so adjacent days can't double-chart it 
+        // GetRange keeps its end inclusive on purpose.
+        return await GetMinuteBuckets(start, end, endInclusive: false);
     }
 
     public async Task<List<RoomClimateMeasurement>?> GetRange(DateTimeOffset start, DateTimeOffset end)
     {
-        var data = await _context.RoomClimateMeasurements.AsNoTracking()
-            .Where(m => m.Timestamp >= start && m.Timestamp <= end)
-            .OrderBy(m => m.Timestamp)
-            .ToListAsync();
-
-        return AverageToMinute(data);
+        return await GetMinuteBuckets(start, end, endInclusive: true);
     }
 
-    // Average the 15s ingest to 1 minute samples to not overload the charts on frontend and improve performance. 
-    private static List<RoomClimateMeasurement>? AverageToMinute(List<RoomClimateMeasurement> data)
+    // Average the 15s ingest to 1 minute samples to not overload the charts on frontend and improve performance
+    private async Task<List<RoomClimateMeasurement>?> GetMinuteBuckets(DateTimeOffset start, DateTimeOffset end, bool endInclusive)
     {
-        if (data.Count == 0)
+        var buckets = await _context.Database.SqlQueryRaw<MinuteBucket>(minuteBucketSql, new NpgsqlParameter("start", start), 
+            new NpgsqlParameter("end", end), new NpgsqlParameter("includeEnd", endInclusive)).ToListAsync();
+
+        if (buckets.Count == 0)
             return null;
 
-        return data.GroupBy(m => new DateTimeOffset(m.Timestamp.Year, m.Timestamp.Month, m.Timestamp.Day, m.Timestamp.Hour, m.Timestamp.Minute, 0, m.Timestamp.Offset))
-            .OrderBy(g => g.Key)
-            .Select(g => new RoomClimateMeasurement
-            {
-                Timestamp = g.Key,
-                CO2 = (int)Math.Round(g.Average(x => x.CO2)),
-                Temperature = g.Average(x => x.Temperature),
-                Humidity = g.Average(x => x.Humidity)
-            })
-            .ToList();
+        return buckets.Select(b => new RoomClimateMeasurement
+        {
+            // Stored timestamps are UTC, truncated minutes are therefore UTC minute boundaries.
+            Timestamp = b.Minute,
+            CO2 = (int)Math.Round(b.CO2, MidpointRounding.ToEven),
+            Temperature = (float)b.Temperature,
+            Humidity = (float)b.Humidity
+        }).ToList();
     }
 
     public async Task<RoomClimateMeasurement?> SaveRoomClimate(RoomClimateMeasurement? roomClimate)
