@@ -44,6 +44,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/bridge
 COPY ["LifeTracker/Bridges/cronometer/pyproject.toml", "LifeTracker/Bridges/cronometer/uv.lock", "./"]
+
+# The lockfile pins bridges-common at ../bridges_common relative to the project
+COPY LifeTracker/Bridges/bridges_common/ /app/bridges_common/
 RUN uv sync --frozen --no-dev --python /usr/bin/python3.12
 COPY LifeTracker/Bridges/cronometer/ ./
 
@@ -62,6 +65,9 @@ COPY --from=build /app/publish .
 COPY --from=frontend /web/dist ./wwwroot
 
 COPY --from=bridge /app/bridge /app/bridge
+
+# Editable path dependency resolves here at runtime too
+COPY --from=bridge /app/bridges_common /app/bridges_common
 COPY ["LifeTracker/docker-entrypoint.sh", "/usr/local/bin/docker-entrypoint.sh"]
 
 # Strip any CRLF picked up from a Windows checkout, a CRLF shebang breaks exec

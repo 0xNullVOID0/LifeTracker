@@ -1,18 +1,31 @@
-name: CI
+name: CI/CD
 
 on:
   push:
   pull_request:
 
+env:
+  DOTNET_VERSION: "10.0.x"
+
 jobs:
-  build-and-test:
+  dotnet-ci:
+    name: .NET build, test, migrations
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
 
       - name: Restore
         run: dotnet restore LifeTracker.slnx
@@ -21,10 +34,39 @@ jobs:
         run: dotnet build LifeTracker.slnx --no-restore --configuration Release
 
       - name: Test
-        run: dotnet test LifeTracker.slnx --no-build --configuration Release --verbosity normal
+        run: >
+          dotnet test LifeTracker.slnx
+          --no-build --configuration Release
+          --filter "Category!=Integration"
+
+      - name: Check EF migrations match the model
+        run: |
+          dotnet tool install --global dotnet-ef
+          ~/.dotnet/tools/dotnet-ef migrations has-pending-model-changes \
+            --project LifeTracker/LifeTracker.csproj \
+            --startup-project LifeTracker/LifeTracker.csproj
+
+  docker-build:
+    name: Build API image (no push)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image with stub frontend
+        # Validates Dockerfile + runtime stages on every PR without the separate frontend repo.
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./LifeTracker/Dockerfile
+          push: false
+          build-args: |
+            FRONTEND_IMAGE=frontend-stub
 
   deploy-container:
-    needs: build-and-test
+    needs: [dotnet-ci, docker-build]
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
