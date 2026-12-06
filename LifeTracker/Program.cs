@@ -155,11 +155,12 @@ if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
 
-    // ESP32 runs on 0.0.0.0 with separate port TODO make this run outside isdevelopment too?
-    // Prevents anything other than the ESP32 and it's route from doing anything on 0.0.0.0
+    // The optional LAN listener is for ESP32 ingest, not the local development UI.
+    // Prevents anything other than the ESP32's route from doing anything on 0.0.0.0 (really any LAN caller, not just the ESP. DeviceKeyFilter handles the auth)
     app.Use(async (ctx, next) =>
     {
-        if (ctx.Connection.LocalPort == 5072 && !ctx.Request.Path.StartsWithSegments("/api/room-climate"))
+        if (ctx.Connection.LocalIpAddress is { } localAddress && !System.Net.IPAddress.IsLoopback(localAddress) &&
+            (!HttpMethods.IsPost(ctx.Request.Method) || !ctx.Request.Path.StartsWithSegments("/api/room-climate")))
         {
             ctx.Response.StatusCode = 404;
             return;
