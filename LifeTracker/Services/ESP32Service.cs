@@ -1,4 +1,5 @@
 using LifeTracker.Entities.ESP32;
+using LifeTracker.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -17,6 +18,7 @@ public class ESP32Service
 {
     private readonly HttpClient _httpClient;
     private readonly AppDbContext _context;
+    private readonly AppClock _clock;
     private readonly ILogger<ESP32Service> _logger;
 
     // Group and average the (15s) measurements into minutes on the DB side instead of fetching all the rows first and doing it in C#
@@ -31,19 +33,21 @@ public class ESP32Service
         GROUP BY 1 ORDER BY 1
         """;
 
-    public ESP32Service(HttpClient httpClient, AppDbContext context, ILogger<ESP32Service> logger)
+    public ESP32Service(HttpClient httpClient, AppDbContext context, ILogger<ESP32Service> logger, AppClock clock)
     {
         _httpClient = httpClient;
         _context = context;
         _logger = logger;
+        _clock = clock;
     }
 
     public async Task<List<RoomClimateMeasurement>?> GetByDay(DateOnly date)
     {
-        var start = new DateTimeOffset(date, TimeOnly.MinValue, TimeSpan.Zero);
-        var end = new DateTimeOffset(date.AddDays(1), TimeOnly.MinValue, TimeSpan.Zero);
+        // The date is a calendar day in Time:ZoneID (Amsterdam), not UTC and charts render local time, so local midnight is the day boundary and DST is handled by AppClock
+        var start = _clock.StartOfLocalDay(date);
+        var end = _clock.StartOfLocalDay(date.AddDays(1));
 
-        // A UTC day, half-open (00:00, next 00:00) a row at 00:00 on the 7th counts for the 7th only, so adjacent days can't double-chart it 
+        // Half-open (local 00:00, next local 00:00): a row at midnight on the 7th counts for the 7th only, so adjacent days can't double-chart it
         // GetRange keeps its end inclusive on purpose.
         return await GetMinuteBuckets(start, end, endInclusive: false);
     }
