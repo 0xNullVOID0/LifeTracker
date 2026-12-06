@@ -19,8 +19,8 @@ services:
   garmin:
     profiles: ["garmin"]
     build:
-      context: ./LifeTracker/Bridges/garmin
-      dockerfile: Dockerfile
+      context: ./LifeTracker/Bridges
+      dockerfile: garmin/Dockerfile
     container_name: lifetracker-garmin-bridge
     env_file:
       - path: ./LifeTracker/Bridges/garmin/.env
@@ -28,8 +28,10 @@ services:
     environment:
       GARMIN_TOKEN_DIR: /data/garminconnect
       GARMIN_BRIDGE_API_KEY: "DefaultDemoPlaceholderApiKeyForGarminBridge"
+      BRIDGE_LOG_DIR: /logs
     volumes:
       - garmin_tokens:/data/garminconnect
+      - ./logs/garmin:/logs
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:9002/garmin/health')\""]
       interval: 5s
@@ -41,15 +43,18 @@ services:
   cronometer:
     profiles: ["cronometer"]
     build:
-      context: ./LifeTracker/Bridges/cronometer
+      context: ./LifeTracker/Bridges
+      dockerfile: cronometer/Dockerfile
     container_name: lifetracker-cronometer-bridge
     env_file:
       - path: ./LifeTracker/Bridges/cronometer/.env
         required: false
     environment:
       CRONOMETER_BRIDGE_API_KEY: ${CRONOMETER_BRIDGE_API_KEY:-DefaultDemoPlaceholderApiKeyForCronometerBridge}
+      BRIDGE_LOG_DIR: /logs
     volumes:
       - cronometer_sessions:/data/cronometer-mcp
+      - ./logs/cronometer:/logs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9003/cronometer/health')"]
       interval: 5s

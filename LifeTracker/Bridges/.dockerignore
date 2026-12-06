@@ -1,0 +1,7 @@
+# Build context is this folder so both bridges can share bridges_common/.
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.env
+**/tests
+**/logs

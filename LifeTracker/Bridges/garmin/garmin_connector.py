@@ -1,4 +1,5 @@
 ﻿import hmac
+import logging
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -6,9 +7,18 @@ from datetime import date
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from garminconnect import Garmin, GarminConnectAuthenticationError, GarminConnectConnectionError
 
+from bridges_common import RequestLoggingMiddleware, configure_file_logging
+
 load_dotenv()
 
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+configure_file_logging("garmin_bridge.access")
+
 app = FastAPI(title="Garmin Connect Bridge")
+app.add_middleware(RequestLoggingMiddleware, logger_name="garmin_bridge.access", skip_paths={"/garmin/health"})
 
 BRIDGE_API_KEY = os.getenv("GARMIN_BRIDGE_API_KEY", "")
 TOKEN_DIR = Path(os.getenv("GARMIN_TOKEN_DIR", str(Path.home() / ".garminconnect")))

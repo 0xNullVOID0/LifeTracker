@@ -3,11 +3,25 @@ name = "garmin"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "bridges-common",
     "fastapi>=0.141.1",
     "garminconnect>=0.3.10",
     "python-dotenv>=1.2.3",
     "uvicorn>=0.52.3",
 ]
 
+[tool.uv.sources]
+bridges-common = { path = "../bridges_common", editable = true }
+
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.0",
+]
+
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

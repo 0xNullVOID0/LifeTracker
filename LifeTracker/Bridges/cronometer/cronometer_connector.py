@@ -38,15 +38,20 @@ from receipts.cache import JsonCache
 from receipts.scanner import ReceiptScanError, scan_receipt
 from receipts.matching import HITS_PER_QUERY, MAX_SEARCHES_PER_ITEM, enrich_receipt
 
+from bridges_common import RequestLoggingMiddleware, configure_file_logging
+
 load_dotenv()
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
+configure_file_logging("cronometer_bridge.access")
 log = logging.getLogger("cronometer_bridge")
 
 app = FastAPI(title="Cronometer Bridge", openapi_url=None)
+app.add_middleware(RequestLoggingMiddleware, logger_name="cronometer_bridge.access",
+                   skip_paths={"/cronometer/health"})
 
 BRIDGE_API_KEY = os.getenv("CRONOMETER_BRIDGE_API_KEY", "")
 

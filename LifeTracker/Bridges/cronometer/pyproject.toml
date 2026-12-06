@@ -3,12 +3,16 @@ name = "cronometer_bridge"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "bridges-common",
     "fastapi>=0.141.1",
     "python-dotenv>=1.2.3",
     "python-multipart>=0.0.20",
     "requests>=2.32.0",
     "uvicorn>=0.52.3",
 ]
+
+[tool.uv.sources]
+bridges-common = { path = "../bridges_common", editable = true }
 
 [tool.uv]
 package = false
