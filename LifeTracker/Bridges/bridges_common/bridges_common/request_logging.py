@@ -10,11 +10,14 @@ Secrets in headers (X-API-Key, Authorization, cookies) are redacted so the
 configured bridge key is never written to the log.
 
 Set BRIDGE_LOG_LEVEL=DEBUG to also emit one JSON object per request/response
-for machine parsing; the human-readable block is always logged at INFO.
+for machine parsing, written to the daily file alongside the human-readable
+block.
 
-Access lines are also written to daily files under BRIDGE_LOG_DIR (default
-"logs"), mirroring the .NET API's requests-*.txt sink. Health probes are
-skipped via ``skip_paths`` so the 5s Docker healthchecks stay out of the log.
+Console output is a single "[BRIDGE] METHOD path -> status (ms) from client"
+line capped at ``console_max_chars``; the request/response bodies only go to
+the daily files under BRIDGE_LOG_DIR (default "logs"), mirroring the .NET
+API's requests-*.txt sink. Health probes are skipped via ``skip_paths`` so the
+5s Docker healthchecks stay out of the log.
 """
 
 from __future__ import annotations
@@ -61,9 +64,17 @@ class _DailyFileHandler(logging.FileHandler):
         super().emit(record)
 
 
+def file_logger_name(logger_name: str) -> str:
+    """The logger that owns the daily file handler; separate so it never
+    propagates the full body block to the console."""
+    return f"{logger_name}.file"
+
+
 def configure_file_logging(logger_name: str = "bridge.access") -> None:
-    """Write access lines to daily requests-YYYY-MM-DD.log files."""
-    log = logging.getLogger(logger_name)
+    """Write full request/response blocks to daily requests-YYYY-MM-DD.log files."""
+    log = logging.getLogger(file_logger_name(logger_name))
+    log.setLevel(logging.DEBUG)
+    log.propagate = False
     log_dir = Path(os.getenv("BRIDGE_LOG_DIR", "logs"))
     log_dir.mkdir(parents=True, exist_ok=True)
 
@@ -98,13 +109,16 @@ def _render_body(body: bytes, content_type: str) -> str:
 
 
 class RequestLoggingMiddleware:
-    """Logs the full request and the full response for every HTTP request."""
+    """Logs a one-line summary to the console and the full request/response to the daily file."""
 
     def __init__(self, app, logger_name: str = "bridge.access",
-                 skip_paths: set[str] | frozenset[str] = frozenset()):
+                 skip_paths: set[str] | frozenset[str] = frozenset(),
+                 console_max_chars: int | None = None):
         self.app = app
         self.log = logging.getLogger(logger_name)
+        self.file_log = logging.getLogger(file_logger_name(logger_name))
         self.skip_paths = frozenset(skip_paths)
+        self.console_max_chars = console_max_chars or int(os.getenv("BRIDGE_CONSOLE_LOG_MAX", "200"))
         self.verbose = os.getenv("BRIDGE_LOG_LEVEL", "").strip().lower() == "debug"
 
     async def __call__(self, scope, receive, send):
@@ -182,7 +196,9 @@ class RequestLoggingMiddleware:
         )
 
         access_log = self.log
-        access_log.log(
+        access_log.log(level, self._summary_line(method, full_path, status, elapsed_ms, client_label))
+
+        self.file_log.log(
             level,
             "[BRIDGE] %s %s -> %d (%.1fms) from %s\n"
             "  req headers: %s\n"
@@ -197,7 +213,7 @@ class RequestLoggingMiddleware:
         )
 
         if self.verbose:
-            access_log.debug(
+            self.file_log.debug(
                 json.dumps({
                     "method": method,
                     "path": full_path,
@@ -208,3 +224,13 @@ class RequestLoggingMiddleware:
                     "response_body": _render_body(response_body, response_content_type),
                 }),
             )
+
+    def _summary_line(self, method: str, full_path: str, status: int,
+                      elapsed_ms: float, client_label: str) -> str:
+        """One console line, with the path trimmed so the whole line fits the cap."""
+        head = f"[BRIDGE] {method} "
+        tail = f" -> {status} ({elapsed_ms:.1f}ms) from {client_label}"
+        budget = self.console_max_chars - len(head) - len(tail) - 3
+        if budget >= 0 and len(full_path) > budget:
+            full_path = full_path[:budget] + "..."
+        return head + full_path + tail
