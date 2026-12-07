@@ -179,9 +179,12 @@ namespace LifeTracker.Migrations
 
                     b.HasKey("ID");
 
-                    b.HasIndex("Timestamp");
+                    b.HasIndex(new[] { "Timestamp" }, "IX_RoomClimateMeasurements_Timestamp");
 
-                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Timestamp"), "brin");
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Timestamp" }, "IX_RoomClimateMeasurements_Timestamp"), "brin");
+
+                    b.HasIndex(new[] { "Timestamp" }, "IX_RoomClimateMeasurements_Timestamp_Unique")
+                        .IsUnique();
 
                     b.ToTable("RoomClimateMeasurements");
                 });

@@ -21,7 +21,6 @@ public class AppDbContext : DbContext
     public DbSet<DailySleep> DailySleeps { get; set; }
 
     // TODO proper db health checks, checking if schemas are properly setup even if db is running can still fail if schema is not setup properly
-    // TODO account stuff?, rn its just single user hardcoded, stuff like that should be in a separate table and linked to the data, so multiple users can use the same db, "updatedby/createdby", account id linked to every or the proper db entries and such
 
     public override int SaveChanges()
     {
@@ -97,7 +96,11 @@ public class AppDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasColumnOrder(7);
 
             // Readings are append only and queried by day/range, so a BRIN index on the timestamps is far smaller than a B-tree for the same scans
-            entity.HasIndex(e => e.Timestamp).HasMethod("brin");
+            entity.HasIndex(e => e.Timestamp, "IX_RoomClimateMeasurements_Timestamp").HasMethod("brin");
+
+            // One device stamps one reading per second, so Timestamp is unique and a retried ESP32 POST hits this index instead of duplicating a reading
+            // Both indexes need an explicit name HasIndex(expression) identifies an index by its columns, so an unnamed call would return the BRIN index and IsUnique() would try to turn that into a unique BRIN instead of adding a second index
+            entity.HasIndex(e => e.Timestamp, "IX_RoomClimateMeasurements_Timestamp_Unique").IsUnique();
         });
 
         modelBuilder.Entity<BuienradarStationMeasurement>(entity =>
@@ -122,3 +125,5 @@ public class AppDbContext : DbContext
     }
 
 }
+
+
