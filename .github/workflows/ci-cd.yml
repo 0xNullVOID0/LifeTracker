@@ -2,10 +2,33 @@ name: CI/CD
 
 on:
   push:
+    branches: [master]
   pull_request:
+  workflow_dispatch:
+    inputs: # Manual confirmation after successful staging is what allows deploy to production
+      promote_production:
+        description: Deploy this run's staging verified image to production
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per ref, PRs cancel superseded runs since only latest commit matters
+  # Master runs queue so deploys stay in push order and a stale commit can't overwrite a newer one
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  DOTNET_VERSION: "10.0.x"
+  DOTNET_VERSION: "10.0.x" # pin .NET to major release
+
+  # cleaner telemetry free .NET output in CI logs
+  DOTNET_NOLOGO: "true"    
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+  # ACR repository both App Services pull from, jobs append the commit based tag/hash
+  IMAGE: lifetrackeracr.azurecr.io/lifetracker-api
 
 jobs:
   dotnet-ci:
@@ -14,6 +37,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Read only checkout to keep the github token out of .git/config so restore/build scripts cannot read it
+          # Preventing compromised packages from reading token
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -35,16 +62,14 @@ jobs:
 
       - name: Test
         run: >
-          dotnet test LifeTracker.slnx
-          --no-build --configuration Release
+          dotnet test LifeTracker.slnx --no-build --configuration Release
           --filter "Category!=Integration"
 
       - name: Check EF migrations match the model
         run: |
-          dotnet tool install --global dotnet-ef
+          dotnet tool install --global dotnet-ef --version 10.0.11
           ~/.dotnet/tools/dotnet-ef migrations has-pending-model-changes \
-            --project LifeTracker/LifeTracker.csproj \
-            --startup-project LifeTracker/LifeTracker.csproj
+            --project LifeTracker/LifeTracker.csproj --startup-project LifeTracker/LifeTracker.csproj
 
   docker-build:
     name: Build API image (no push)
@@ -52,11 +77,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@v3
 
       - name: Build image with stub frontend
-        # Validates Dockerfile + runtime stages on every PR without the separate frontend repo.
+        # Validates Dockerfile + runtime stages on every PR without the separate frontend repo
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -65,13 +92,18 @@ jobs:
           build-args: |
             FRONTEND_IMAGE=frontend-stub
 
-  deploy-container:
+  release-image:
+    name: Build and push release image
     needs: [dotnet-ci, docker-build]
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Checkout frontend
         uses: actions/checkout@v5
@@ -79,9 +111,16 @@ jobs:
           repository: 0xNullVOID0/LifeTracker-Frontend
           path: frontend
           token: ${{ secrets.FRONTEND_REPO_TOKEN || github.token }}
+          persist-credentials: false
 
       - name: Verify frontend checkout
         run: test -f frontend/package.json && test -f frontend/package-lock.json
+
+      - name: Choose image tag
+        id: meta
+        run: echo "tag=$(git -C frontend rev-parse --short HEAD)-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
 
       - name: Log in to ACR
         uses: docker/login-action@v3
@@ -90,19 +129,56 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
-      - name: Build and push Docker image
+      - name: Build and push once
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./LifeTracker/Dockerfile
           push: true
-          tags: |
-            lifetrackeracr.azurecr.io/lifetracker-api:latest
-            lifetrackeracr.azurecr.io/lifetracker-api:${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}
 
-      - name: Restart Azure App Service
+  deploy-staging:
+    name: Deploy to staging (acceptance)
+    needs: release-image
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Deploy to staging App Service
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'lifetracker'
+          app-name: lifetracker-staging
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE_STAGING }}
+          images: ${{ env.IMAGE }}:${{ needs.release-image.outputs.tag }}
+
+      - name: Smoke test staging
+        run: bash .github/scripts/check-health.sh https://lifetracker-staging.azurewebsites.net/health
+
+  deploy-production:
+    name: Deploy to production (manual)
+    needs: [release-image, deploy-staging]
+
+    # Manual confirmation after successful staging in GH Actions tab is what allows deploy to production
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_production
+    
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Deploy the staging tested image
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: lifetracker
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          images: 'lifetrackeracr.azurecr.io/lifetracker-api:${{ github.sha }}'
+          images: ${{ env.IMAGE }}:${{ needs.release-image.outputs.tag }}
+
+      - name: Smoke test production
+        run: bash .github/scripts/check-health.sh https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/health

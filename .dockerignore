@@ -6,9 +6,9 @@
 **/obj
 **/node_modules
 **/.env
-LifeTracker/Bridges/cronometer/.venv
+**/.venv
+**/logs
 LifeTracker/Bridges/cronometer/tests
-LifeTracker/Bridges/cronometer/logs
 LifeTracker/Bridges/cronometer/cache
 **/__pycache__
 **/.pytest_cache

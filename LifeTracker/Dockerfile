@@ -45,7 +45,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app/bridge
 COPY ["LifeTracker/Bridges/cronometer/pyproject.toml", "LifeTracker/Bridges/cronometer/uv.lock", "./"]
 
-# The lockfile pins bridges-common at ../bridges_common relative to the project
+# The lockfile pins bridges_common at ../bridges_common relative to the project
 COPY LifeTracker/Bridges/bridges_common/ /app/bridges_common/
 RUN uv sync --frozen --no-dev --python /usr/bin/python3.12
 COPY LifeTracker/Bridges/cronometer/ ./
@@ -73,10 +73,13 @@ COPY ["LifeTracker/docker-entrypoint.sh", "/usr/local/bin/docker-entrypoint.sh"]
 # Strip any CRLF picked up from a Windows checkout, a CRLF shebang breaks exec
 RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# Cookie/cache storage for the bridge; App Service persists /home.
+# Cookie/cache storage for the bridge, App Service persists /home.
 ENV CRONOMETER_DATA_DIR=/home/data/cronometer
 
+# Release ID used for release specific health checks on deploy
+ARG LIFETRACKER_RELEASE_ID
+ENV LIFETRACKER_RELEASE_ID=$LIFETRACKER_RELEASE_ID
+
 EXPOSE 8080
-# EXPOSE 8081 
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
