@@ -162,8 +162,9 @@ jobs:
     name: Deploy to production (manual)
     needs: [release-image, deploy-staging]
 
-    # Manual confirmation after successful staging in GH Actions tab is what allows deploy to production
-    if: github.event_name == 'workflow_dispatch' && inputs.promote_production
+    # Every master push queues this job and waits on the production environment reviewer gate 
+    # Only deploys only after manual approval
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.promote_production)
     
     environment: production
     runs-on: ubuntu-latest
