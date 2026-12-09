@@ -82,10 +82,11 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
-// Throttle password guesses on /api/auth/token per client IP. TODO add limit and window to config
+// Throttle password guesses on /api/auth/token per client IP
 const string authTokenPolicy = "auth-token";
-const int authTokenPermitLimit = 5;
-var authTokenWindow = TimeSpan.FromMinutes(1);
+var authTokenPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthToken:PermitLimit", 5);
+var authTokenWindowSeconds = builder.Configuration.GetValue("RateLimiting:AuthToken:WindowSeconds", 60);
+
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -238,6 +239,9 @@ api.MapCronometerEndpoints();
 
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 {
+    // Falls back to the Kestrel HTTP URL so the port is defined once in config
+    var scalarBaseUrl = builder.Configuration["Scalar:BaseUrl"] ?? builder.Configuration["Kestrel:Endpoints:Http:Url"];
+
     app.MapOpenApi().AllowAnonymous();
     app.MapScalarApiReference(options =>
     {
@@ -253,7 +257,7 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 
     app.Lifetime.ApplicationStarted.Register(() =>
     {
-        var url = "http://127.0.0.1:5071/scalar";
+        var url = $"{(scalarBaseUrl ?? app.Urls.FirstOrDefault() ?? "(unknown)").TrimEnd('/')}/scalar";
         Console.WriteLine($"\nView and test all endpoints in Scalar UI: {url}\n");
     });
 }
@@ -283,8 +287,8 @@ using (var scope = app.Services.CreateScope())
 
     if (db.Database.IsRelational()) // a check for more extensive integration tests later
     {
-        const int maxAttempts = 10;
-        const int retryInterval = 2;
+        var maxAttempts = builder.Configuration.GetValue("Migrations:MaxAttempts", 10);
+        var retryInterval = builder.Configuration.GetValue("Migrations:RetryIntervalSeconds", 2);
         var retryDelay = TimeSpan.FromSeconds(retryInterval);
 
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
