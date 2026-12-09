@@ -8,7 +8,7 @@ namespace LifeTracker.Services;
 public partial class GarminBridgeService
 {
     // Upserts DailyHeartRate with it's related HeartRateSamples
-    internal async Task SaveDailyHeartRate(DailyHeartRate dailyHeart)
+    internal async Task SaveDailyHeartRate(DailyHeartRate dailyHeart, CancellationToken cancellationToken = default)
     {
         if (dailyHeart is null)
             return;
@@ -16,7 +16,7 @@ public partial class GarminBridgeService
         try
         {
             // Check if a record already exists for this date including possible child HeartRateSamples
-            var existing = await context.DailyHeartRates.Include(d => d.Samples).FirstOrDefaultAsync(d => d.Date == dailyHeart.Date);
+            var existing = await context.DailyHeartRates.Include(d => d.Samples).FirstOrDefaultAsync(d => d.Date == dailyHeart.Date, cancellationToken);
 
             if (existing is not null)
             {
@@ -37,7 +37,7 @@ public partial class GarminBridgeService
                 context.DailyHeartRates.Add(dailyHeart);
             }
 
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException ex)
         {
@@ -49,7 +49,7 @@ public partial class GarminBridgeService
     // TODO proper handling of same timestamp data, either all local or all gmt,
 
     // Upserts DailySleep with it's related HeartRateSamples
-    internal async Task SaveDailySleep(DailySleep dailySleep, List<GarminTimeSampleDTO>? heartRates)
+    internal async Task SaveDailySleep(DailySleep dailySleep, List<GarminTimeSampleDTO>? heartRates, CancellationToken cancellationToken = default)
     {
         if (dailySleep is null)
             return;
@@ -58,7 +58,7 @@ public partial class GarminBridgeService
 
         try
         {
-            var existing = await context.DailySleeps.FirstOrDefaultAsync(x => x.Date == date);
+            var existing = await context.DailySleeps.FirstOrDefaultAsync(x => x.Date == date, cancellationToken);
 
             // TODO handle multiple sleep per day, checkout naps too
             // update existing values
@@ -98,7 +98,7 @@ public partial class GarminBridgeService
                 // find any existing HeartRateSamples in DB by timestamp
                 var existingSamples = await context.HeartRateSamples
                     .Where(s => s.Date == date && timestamps.Contains(s.Timestamp))
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
 
                 // update and mark existing records as sleeping
                 foreach (var sample in existingSamples)
@@ -122,7 +122,7 @@ public partial class GarminBridgeService
                 }
             }
 
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException ex)
         {
@@ -131,14 +131,14 @@ public partial class GarminBridgeService
         }
     }
 
-    internal async Task SaveDailyStress(DailyStress dailyStress)
+    internal async Task SaveDailyStress(DailyStress dailyStress, CancellationToken cancellationToken = default)
     {
         if (dailyStress is null)
             return;
 
         try
         {
-            var existing = await context.DailyStresses.FirstOrDefaultAsync(d => d.Date == dailyStress.Date);
+            var existing = await context.DailyStresses.FirstOrDefaultAsync(d => d.Date == dailyStress.Date, cancellationToken);
 
             // Update record if already exists
             if (existing is not null)
@@ -152,7 +152,7 @@ public partial class GarminBridgeService
                 context.DailyStresses.Add(dailyStress);
             }
 
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException ex)
         {

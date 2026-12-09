@@ -27,20 +27,37 @@ public static class GarminEndpoints
             .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress and or sleep from the database")
             .Produces<IReadOnlyList<GarminDay>>(StatusCodes.Status200OK).Produces(StatusCodes.Status204NoContent);
 
-        group.MapPost("/sync/backfill", async (int? days, GarminBridgeService service) =>
-                await GarminEndpointExtensions.EnsureBridgeAvailable(service) ?? Results.Ok(await service.SyncRecentDays(days ?? 14)))
-            .WithName("SyncRecentDays").WithSummary("Sync recent Garmin days into the the database")
-            .WithDescription("Starts backfilling, syncing all Garmin data from the oldest given date to today.")
-            .Produces<GarminBridgeService.BackfillResult>(200).ProducesProblem(StatusCodes.Status400BadRequest);
-
-        group.MapPost("/sync/range", async (DateOnly? start, DateOnly? end, GarminBridgeService service) =>
+        group.MapPost("/sync/backfill", async (int? days, GarminBridgeService service, CancellationToken cancellationToken) =>
                 {
                     if (await GarminEndpointExtensions.EnsureBridgeAvailable(service) is { } bridgeProblem)
                         return bridgeProblem;
 
                     try
                     {
-                        return Results.Ok(await service.SyncDateRange(start, end));
+                        return Results.Ok(await service.SyncRecentDays(days ?? 14, cancellationToken));
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        return Results.StatusCode(499);
+                    }
+                })
+            .WithName("SyncRecentDays").WithSummary("Sync recent Garmin days into the the database")
+            .WithDescription("Starts backfilling, syncing all Garmin data from the oldest given date to today.")
+            .Produces<GarminBridgeService.BackfillResult>(200).ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/sync/range", async (DateOnly? start, DateOnly? end, GarminBridgeService service, CancellationToken cancellationToken) =>
+                {
+                    if (await GarminEndpointExtensions.EnsureBridgeAvailable(service) is { } bridgeProblem)
+                        return bridgeProblem;
+
+                    try
+                    {
+                        return Results.Ok(await service.SyncDateRange(start, end, cancellationToken));
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        // Client cancelled or disconnected, no response is read
+                        return Results.StatusCode(499);
                     }
                     catch (ArgumentException ex) // invalid range (end before start, future dates, over 31 days)
                     {
