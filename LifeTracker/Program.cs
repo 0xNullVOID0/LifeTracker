@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Threading.RateLimiting;
 using LifeTracker;
 using LifeTracker.Configuration;
 using LifeTracker.Endpoints;
@@ -8,7 +10,9 @@ using LifeTracker.Services;
 using LifeTracker.Services.Background;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -77,6 +81,37 @@ builder.Services.AddOpenApi(options =>
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
+
+// Throttle password guesses on /api/auth/token per client IP. TODO add limit and window to config
+const string authTokenPolicy = "auth-token";
+const int authTokenPermitLimit = 5;
+var authTokenWindow = TimeSpan.FromMinutes(1);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    // Without OnRejected, the middleware writes the 429 for you
+    options.OnRejected = (context, _) =>
+    {
+        // Setting OnRejected takes over the rejected response, so set the status and mirror the retry hint
+        context.HttpContext.Response.StatusCode = options.RejectionStatusCode;
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        // tells the client how many seconds to wait before retrying
+            context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        return ValueTask.CompletedTask;
+    };
+
+    // One fixed window bucket per IP, "unkown" when there's no address such as the test server 
+    options.AddPolicy(authTokenPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(httpContext.Connection.RemoteIpAddress?.ToString() 
+        ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authTokenPermitLimit,
+            Window = authTokenWindow,
+            QueueLimit = 0
+        }));
+});
 
 builder.Services.AddHttpClient<BuienradarService>(client =>
     client.BaseAddress = builder.Configuration.GetRequiredUri("APIs:Buienradar"));
@@ -189,8 +224,8 @@ app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
-app.MapHealthChecks("/health").AllowAnonymous();
 
 
 var api = app.MapGroup("/api");
@@ -227,14 +262,14 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 api.MapPost("/auth/token", (TokenRequest request) =>
 {
     var password = JWT.Password;
-    if (string.IsNullOrWhiteSpace(password) || request.Password != password)
+    if (string.IsNullOrWhiteSpace(password) || string.IsNullOrEmpty(request.Password) ||
+        !PasswordVerifier.Matches(request.Password, password))
         return Results.Unauthorized();
 
     var token = JwtTokenGenerator.Generate(JWT);
     return Results.Ok(new { token });
-}).AllowAnonymous().WithName("GenerateToken").WithSummary("Get JWT with demo/master password").WithTags("Auth");
-
-//return Results.Ok(new { token = JwtTokenGenerator.GenerateToken(config, "Demo") });
+}).AllowAnonymous().RequireRateLimiting(authTokenPolicy)
+.WithName("GenerateToken").WithSummary("Get JWT with demo/master password").WithTags("Auth");
 
 app.Logger.LogInformation("--------------------------------------------------");
 app.Logger.LogInformation("Starting LifeTracker API");
