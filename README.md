@@ -16,7 +16,7 @@ Data collection is just step one. The real power comes from combining long-term 
 
 - **Hardware, Climate & Software Workloads:** Tracking how the weather and differing seasons combined with desktop activity like idling, heavy development environments or extensive gaming sessions directly impact hardware performance and metrics such as temps, voltages and CPU/GPU usage. Since as far as im aware no real hardware monitor exists that actually combines your specific desktop activity, so this would bridge another common gap between different applications and data sets. Also seeing how long term heavy load could affect room temperature would be interesting.
 
-Right now **Garmin(heart/sleep/stress) + local room climate + weather** are the most developed, plus the first small derived metric from external API data (**Awake window** from sleep). ActivityWatch is disabled in demo due to least focus and also privacy concerns for making that public till curated slice or Seeder is made, rest of the data is a 1 week slice for Garmin and climate data from 11th till now which i'm fine with sharing.
+ActivityWatch is disabled in demo due to least focus and also privacy concerns for making that public till curated slice or Seeder is made, rest of the data is a 1 week slice for Garmin and climate data from Sep 11th till now(with some gaps around start Dec) which i'm fine with sharing.
 
 **Grocery receipt scanning** turns a receipt photo into recognized items and Cronometer food matches with nutrition info and detailed micro nutrients if available(NCCDB).
 
@@ -26,10 +26,14 @@ Right now **Garmin(heart/sleep/stress) + local room climate + weather** are the 
 > Default is **Demo mode** with seeded Garmin days(for local Docker install, Azure has real 1 week slice), Scalar with a prefilled JWT Bearer, password is **`demo`**.
 >
 > **Live Azure (HTTPS, API + SPA in one container):**
-> - [Frontend](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/)
-> - [Scalar](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/scalar)
-> - [OpenAPI Specification](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/openapi/v1.json)
-> - [Health Check](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/health)
+> - Production:
+>   - [Frontend](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/)
+>   - [Scalar](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/scalar)
+>   - [OpenAPI Specification](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/openapi/v1.json)
+>   - [Health Check](https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/health)
+> - Staging (less filled DB): 
+>   - https://lifetracker-staging.azurewebsites.net/ 
+>   - [Health Check](https://lifetracker-staging.azurewebsites.net/health)
 >
 > Local: `docker compose up --build -d` http://localhost:5071/scalar (Frontend hasn't been included into docker compose yet, currently just with the CD pipeline for the Azure deploy)
 
@@ -86,7 +90,7 @@ Smartwatch → phone → Garmin is independent. The .NET API only talks to Garmi
 | ActivityWatch   | Desktop activity tracker integration from your/user's local AW server                                                |
 | Buienradar      | Pulls and stores feed of the Heino weather station (hardcoded for now)                                               |
 | Azure           | App Service (Linux container) + Azure Database for PostgreSQL 18, HTTPS at the reverse proxy                    |
-| GitHub Actions  | CI with `dotnet restore` / `build` / `test` on push;                          |
+| GitHub Actions  | CI: .NET build + unit tests + EF migration drift check, Docker build, compose smoke; on `main`: ACR push, App Service redeploy + post-deploy health probe
 
 Compose runs **API + Postgres**. The Python Garmin Bridge is a Docker Compose **profile** (`garmin`), not part of the default Demo stack. Port **9002 is not published** on the default compose file; the API reaches the bridge on the Docker network. `docker-compose.override.yml` is for local poking at the sidecar. 
 
@@ -142,6 +146,20 @@ For a host-run .NET API, use the local Compose override to publish 9003 on loopb
 **Azure App Service**
 
 The deployment image runs the API and the Python bridge in the same container. Set `APIs__Cronometer=http://127.0.0.1:9003/cronometer/`. Set `CronometerBridge__ApiKey` and `CRONOMETER_BRIDGE_API_KEY` to the same generated secret, and add `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` as App Service environment variables. Do not use the demo bridge key on a public host. The bridge restarts independently if it crashes, so the site can stay up while scans are unavailable.
+
+## Deployment
+
+| Tier | What | Where | How it's deployed |
+|---|---|---|---|
+| Local | API + PostgreSQL + optional Garmin & Cronometer bridge | `docker compose up --build -d` | `http://localhost:5071/scalar` (SPA Frontend image in local Docker isn't setup yet) |
+| Staging | Separate App Service and DB, shared B1 plan | lifetracker-staging.azurewebsites.net | GitHub Actions deploys the verified release image after `.NET`, bridge, and Compose checks pass |
+| Production | Main App Service and DB with Cronometer bridge | https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/ | Manual only: run the workflow on `master` with `promote_production`, gated by the `production` environment approval |
+
+Staging and Production enforce HTTPS with HTTPS Only enabled and HTTP redirects to HTTPS with `301`, and `https://lifetracker-staging.azurewebsites.net/health` returns `200 Healthy`.
+
+Because both Azure apps share one B1 App Service Plan, staging traffic competes with prod for CPU/memory which shouldn't be a problem with such minimal traffic, isolated staging would need a second plan (extra cost). Both databases sit on the same PostgreSQL Flexible Server (`pg-lifetracker-prod`) under separate names (`lifetracker` / `lifetracker_staging`)
+
+The CI/CD workflow builds one image per push, tagged with the backend and frontend commit hashes, and deploys that exact tag to staging. Every push to `master` deploys to staging and smoke-tests `/health`. Production deployment needs manual approval to start its workflow run which deploys the same staging tested tag.
 
 **Cache & Privacy**
 
