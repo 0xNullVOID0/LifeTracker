@@ -2,7 +2,6 @@ namespace LifeTracker.Services;
 
 internal sealed class ReceiptScanRateLimiter(TimeProvider clock)
 {
-    // TODO add to config
     private const int HourlyLimit = 3;
     private const int DailyLimit = 15;
     private static readonly TimeSpan Hour = TimeSpan.FromHours(1);

@@ -86,6 +86,11 @@ builder.Services.AddHealthChecks();
 const string authTokenPolicy = "auth-token";
 var authTokenPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthToken:PermitLimit", 5);
 var authTokenWindowSeconds = builder.Configuration.GetValue("RateLimiting:AuthToken:WindowSeconds", 60);
+if (authTokenPermitLimit <= 0)
+    throw new InvalidOperationException("RateLimiting:AuthToken:PermitLimit must be positive.");
+if (authTokenWindowSeconds <= 0)
+    throw new InvalidOperationException("RateLimiting:AuthToken:WindowSeconds must be positive.");
+var authTokenWindow = TimeSpan.FromSeconds(authTokenWindowSeconds);
 
 
 builder.Services.AddRateLimiter(options =>
@@ -140,6 +145,10 @@ builder.Services.AddHttpClient<GarminBridgeService>(client =>
         client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", apiKey);
 });
 
+builder.Services.AddOptions<ReceiptScanOptions>().Bind(builder.Configuration.GetSection(ReceiptScanOptions.Section))
+    .Validate(l => l.HourlyLimit > 0 && l.DailyLimit > 0, "RateLimiting:ReceiptScan limits must be positive.")
+    .Validate(l => l.HourlyLimit <= l.DailyLimit, "RateLimiting:ReceiptScan:HourlyLimit must not exceed DailyLimit.")
+    .ValidateOnStart();
 builder.Services.AddSingleton<ReceiptScanRateLimiter>();
 builder.Services.Configure<CronometerBridgeOptions>(builder.Configuration.GetSection(CronometerBridgeOptions.Section));
 builder.Services.AddHttpClient<CronometerBridgeService>(client =>

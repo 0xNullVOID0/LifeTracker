@@ -103,6 +103,7 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.Timestamp, "IX_RoomClimateMeasurements_Timestamp_Unique").IsUnique();
         });
 
+        // Set column order manually
         modelBuilder.Entity<BuienradarStationMeasurement>(entity =>
         {
             entity.Property(e => e.StationID).HasColumnOrder(1);
