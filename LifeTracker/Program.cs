@@ -244,6 +244,7 @@ api.MapGarminEndpoints();
 api.MapActivityWatchEndpoints();
 api.MapRoomClimateEndpoints();
 api.MapCronometerEndpoints();
+api.MapEnvEndpoints();
 
 
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
