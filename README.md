@@ -40,10 +40,11 @@ Right now **Garmin(heart/sleep/stress) + local room climate + weather** are the 
 Separate repo: [0xNullVOID0/LifeTracker-Frontend](https://github.com/0xNullVOID0/LifeTracker-Frontend) — SPA with React + TypeScript and Vite, frontend that plugs into LifeTracker's .NET API
 
 > [!IMPORTANT]
-> **Still subject to major changes** in design, layout and functionality. **It was prototyped over the weekend.**
+> **Can still be subject to major changes** in design, layout and functionality.
 
-<img width="1205" height="632" alt="image" src="https://github.com/user-attachments/assets/82a535cf-07d5-43b2-96c0-f6ec50a96d96" />
-<img width="1186" height="1267" alt="image" src="https://github.com/user-attachments/assets/59150f10-1170-4d94-b5b5-5df973401bf3" />
+<img alt="Frontend dashboard" src="Home.png" />
+<img width="1186" height="1267" alt="Inside/outside climate dashboard" src="inside-out.png" />
+
 
 
 
