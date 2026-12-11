@@ -1,8 +1,11 @@
 using System.Net;
 using System.Text.Json;
+using LifeTracker.Configuration;
 using LifeTracker.DTOs.Garmin;
+using LifeTracker.Entities;
 using LifeTracker.Entities.Garmin;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using static LifeTracker.Mappers.GarminMapping;
 
 namespace LifeTracker.Services;
@@ -10,8 +13,10 @@ namespace LifeTracker.Services;
 public partial class GarminBridgeService(
     HttpClient httpclient,
     AppDbContext context,
-    ILogger<GarminBridgeService> logger)
+    ILogger<GarminBridgeService> logger,
+    IOptions<GarminSyncOptions> syncOptions)
 {
+    private readonly GarminSyncOptions _sync = syncOptions.Value;    
     #region Getters
 
     public async Task<DailyHeartRate?> GetHeartRateByDay(DateOnly date) =>
@@ -40,12 +45,22 @@ public partial class GarminBridgeService(
         return new GarminDay(date, heart, stress, sleep);
     }
 
-    public async Task<IReadOnlyList<GarminDay>> GetAllGarminDays()
+    // Gets stored Garmin days with optional date range
+    // Filtering happens in SQL so only the requested rows and their samples are read (was fetched all and filtered in .NET before) 
+    public async Task<IReadOnlyList<GarminDay>> GetAllGarminDays(DateOnly? start = null, DateOnly? end = null)
     {
-        List<DailyHeartRate> heartRates =
-            await context.DailyHeartRates.AsNoTracking().Include(d => d.Samples).ToListAsync();
-        List<DailyStress> stresses = await context.DailyStresses.AsNoTracking().ToListAsync();
-        List<DailySleep> sleeps = await context.DailySleeps.AsNoTracking().ToListAsync();
+        IQueryable<DailyHeartRate> heartQuery = context.DailyHeartRates.AsNoTracking()
+            .Include(d => d.Samples).AsSplitQuery();
+        IQueryable<DailyStress> stressQuery = context.DailyStresses.AsNoTracking();
+        IQueryable<DailySleep> sleepQuery = context.DailySleeps.AsNoTracking();
+
+        heartQuery = InDateRange(heartQuery, start, end);
+        stressQuery = InDateRange(stressQuery, start, end);
+        sleepQuery = InDateRange(sleepQuery, start, end);
+
+        List<DailyHeartRate> heartRates = await heartQuery.ToListAsync();
+        List<DailyStress> stresses = await stressQuery.ToListAsync();
+        List<DailySleep> sleeps = await sleepQuery.ToListAsync();
 
         // index records by date for fast lookup and combining
         var heartByDate = heartRates.ToDictionary(x => x.Date);
@@ -70,6 +85,15 @@ public partial class GarminBridgeService(
         }
 
         return days;
+    }
+
+    // Each bound is applied independently; a one-sided range leaves the other side unbounded
+    private static IQueryable<T> InDateRange<T>(IQueryable<T> query, DateOnly? start, DateOnly? end)
+        where T : GarminEntity
+    {
+        if (start is { } from) query = query.Where(d => d.Date >= from);
+        if (end is { } to) query = query.Where(d => d.Date <= to);
+        return query;
     }
     
     public async Task<AwakeWindow?> CalcAwakeWindow(DateOnly date)
@@ -118,7 +142,7 @@ public partial class GarminBridgeService(
     public async Task<BackfillResult> SyncRecentDays(int days = 14, CancellationToken cancellationToken = default)
     {
         // cap backfill to 1 month to prevent overloading the Garmin API and getting rate limited. TODO add slower background task later for syncing long term profile data
-        days = Math.Clamp(days, 1, 31); 
+        days = Math.Clamp(days, 1, _sync.MaxRangeDays);
         DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
         return await SyncDateRange(today.AddDays(-(days - 1)), today, cancellationToken);
     }
@@ -130,6 +154,7 @@ public partial class GarminBridgeService(
         DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
         if (start is null && end is null)
             start = today;
+
         start ??= end!.Value; // only end given, sync that single day
         end ??= start;        // only start given, sync that single day
 
@@ -139,8 +164,8 @@ public partial class GarminBridgeService(
             throw new ArgumentException($"End date ({rangeEnd:yyyy-MM-dd}) must not be before start date ({rangeStart:yyyy-MM-dd}).");
         if (rangeEnd > today)
             throw new ArgumentException($"Cannot sync future data. The most recent syncable date is today ({today:yyyy-MM-dd}).");
-        if ((rangeEnd.ToDateTime(TimeOnly.MinValue) - rangeStart.ToDateTime(TimeOnly.MinValue)).Days + 1 > 31)
-            throw new ArgumentException($"Ranges are limited to 31 days at a time to prevent rate limiting by the Garmin API.");
+        if ((rangeEnd.ToDateTime(TimeOnly.MinValue) - rangeStart.ToDateTime(TimeOnly.MinValue)).Days + 1 > _sync.MaxRangeDays)
+            throw new ArgumentException($"Ranges are limited to {_sync.MaxRangeDays} days at a time to prevent rate limiting by the Garmin API.");
 
         int synced = 0, empty = 0;
 
@@ -165,7 +190,7 @@ public partial class GarminBridgeService(
                 throw;
             }
 
-            await Task.Delay(400, cancellationToken); // delay to prevent hard spamming the official Garmin API and get rate limited
+            await Task.Delay(_sync.DayDelayMilliseconds, cancellationToken); // delay to prevent hard spamming the official Garmin API and get rate limited
         }
 
         return new BackfillResult(synced, empty, StoppedAt: null, Error: null);
