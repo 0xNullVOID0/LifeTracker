@@ -6,7 +6,12 @@ public sealed record SleepResponseDTO
 {
     [JsonPropertyName("dailySleepDTO")] public DailySleepDTO DailySleep { get; set; } = new();
 
-    [JsonPropertyName("sleepHeartRate")] public List<GarminTimeSampleDTO>? SleepHeartRate { get; set; }
+    // HRV is only exposed through the sleep payload's hrvData, the heart rate endpoint has no HRV at all
+    [JsonPropertyName("hrvData")] public List<HrvSampleDTO>? HrvData { get; set; }
+
+    [JsonPropertyName("avgOvernightHrv")] public double? AvgOvernightHrv { get; set; }
+
+    [JsonPropertyName("hrvStatus")] public string? HrvStatus { get; set; }
 }
 
 public sealed record DailySleepDTO
@@ -48,10 +53,10 @@ public sealed record DailySleepDTO
     public double? AvgSleepStress { get; set; }
 }
 
-public sealed record GarminTimeSampleDTO
+public sealed record HrvSampleDTO
 {
-    // Garmin omits heart rate readings on gaps, the bridge then emits a null value so make nullable to prevent errors
-    [JsonPropertyName("value")] public int? Value { get; set; }
+    // HRV values are fractional (like 56.0) so keep the decimal precision
+    [JsonPropertyName("value")] public double? Value { get; set; }
 
     [JsonPropertyName("startGMT")] public long StartGmt { get; set; }
 }

@@ -46,13 +46,16 @@ public static class DemoGarminSeeder
             // TODO make sleep start and end time variations
             if (date != today)
             {
+                var startGmt = new DateTimeOffset(date.AddDays(-1).ToDateTime(new TimeOnly(22, 0)), TimeSpan.Zero);
+                var endGmt = new DateTimeOffset(date.ToDateTime(new TimeOnly(6, 0)), TimeSpan.Zero);
+
                 db.DailySleeps.Add(new DailySleep
                 {
                     Date = date,
-                    StartGMT = new DateTimeOffset(date.AddDays(-1).ToDateTime(new TimeOnly(22, 0)), TimeSpan.Zero),
-                    EndGMT = new DateTimeOffset(date.ToDateTime(new TimeOnly(6, 0)), TimeSpan.Zero),
-                    StartLocal = new DateTimeOffset(date.AddDays(-1).ToDateTime(new TimeOnly(22, 0)), TimeSpan.Zero),
-                    EndLocal = new DateTimeOffset(date.ToDateTime(new TimeOnly(6, 0)), TimeSpan.Zero),
+                    StartGMT = startGmt,
+                    EndGMT = endGmt,
+                    StartLocal = startGmt,
+                    EndLocal = endGmt,
                     SleepTimeSeconds = 25_200 + (6 - offset) * 300,
                     DeepSleepSeconds = 5_400,
                     LightSleepSeconds = 14_400,
@@ -61,11 +64,40 @@ public static class DemoGarminSeeder
                     AvgHeartRate = resting,
                     AvgSleepStress = 8 + (6 - offset)
                 });
+
+                var avgHrv = 58 + (6 - offset) * 2;
+                db.DailyHRVs.Add(new DailyHRV
+                {
+                    Date = date,
+                    AvgOvernightHrv = avgHrv,
+                    Status = "BALANCED",
+                    Samples = MakeHrvSamples(date, startGmt, endGmt, avgHrv)
+                });
             }
         }
 
         await db.SaveChangesAsync();
         logger.LogInformation("Seeded {Count} demo Garmin days ({From} - {To})", days.Count, days[0], days[days.Count - 1]);
+    }
+
+    static List<HrvSample> MakeHrvSamples(DateOnly date, DateTimeOffset start, DateTimeOffset end, double avgHrv)
+    {
+        var random = new Random(date.DayNumber);
+        var samples = new List<HrvSample>();
+
+        // generate HRV samples 5 min apart across the sleep window, like Garmin's hrvData series
+        for (var timestamp = start.AddMinutes(5); timestamp <= end; timestamp = timestamp.AddMinutes(5))
+        {
+            double variation = random.Next(-12, 13);
+            samples.Add(new HrvSample
+            {
+                Date = date,
+                Timestamp = timestamp,
+                Value = Math.Round(Math.Clamp(avgHrv + variation, 20, 120), 1)
+            });
+        }
+
+        return samples;
     }
 
     static List<HeartRateSample> MakeSamples(DateOnly date, int resting)

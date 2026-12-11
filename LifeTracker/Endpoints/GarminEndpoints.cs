@@ -31,7 +31,7 @@ public static class GarminEndpoints
                 return data.Count > 0 ? Results.Ok(data) : Results.NoContent();
             })
             .WithName("GetAllGarminDays").WithSummary("Get all stored Garmin days data from the database")
-            .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress and or sleep from the database. Optional inclusive start/end (yyyy-MM-dd) limit the range read from the database.")
+            .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress, sleep and or HRV from the database. Optional inclusive start/end (yyyy-MM-dd) limit the range read from the database.")
             .Produces<IReadOnlyList<GarminDay>>(StatusCodes.Status200OK).Produces(StatusCodes.Status204NoContent);
 
         group.MapPost("/sync/backfill", async (int? days, GarminBridgeService service, CancellationToken cancellationToken) =>
@@ -96,6 +96,10 @@ public static class GarminEndpoints
         dated.MapGarminGet("/sleep", (service, date) => service.GetSleepByDay(date))
             .ConfigureRoute<DailySleep>("GetSleepByDay", "Get stored sleep for a specific day",
                 "Returns DailySleep from the database");
+
+        dated.MapGarminGet("/hrv", (service, date) => service.GetHrvByDay(date))
+            .ConfigureRoute<DailyHRV>("GetHrvByDay", "Get stored HRV for a specific day",
+                "Returns DailyHRV and its HrvSamples from the database. HRV is only available for days that also have sleep data");
         
         dated.MapGarminGet("/sleep/awake-window", (service, date) => service.CalcAwakeWindow(date))
             .ConfigureRoute<AwakeWindow>("CalcAwakeWindow", "Calculates the awake window for the given day",

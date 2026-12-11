@@ -19,6 +19,8 @@ public class AppDbContext : DbContext
     public DbSet<DailyHeartRate> DailyHeartRates { get; set; }
     public DbSet<DailyStress> DailyStresses { get; set; }
     public DbSet<DailySleep> DailySleeps { get; set; }
+    public DbSet<DailyHRV> DailyHRVs { get; set; }
+    public DbSet<HrvSample> HrvSamples { get; set; }
 
     // TODO proper db health checks, checking if schemas are properly setup even if db is running can still fail if schema is not setup properly
 
@@ -70,6 +72,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<DailyHeartRate>().HasKey(d => d.Date);
         modelBuilder.Entity<DailyStress>().HasKey(d => d.Date);
         modelBuilder.Entity<DailySleep>().HasKey(d => d.Date);
+        modelBuilder.Entity<DailyHRV>().HasKey(d => d.Date);
 
 
         modelBuilder.Entity<HeartRateSample>(e =>
@@ -78,6 +81,18 @@ public class AppDbContext : DbContext
 
             // 1 DailyHeartRate to many HeartRateSamples 
             e.HasOne(s => s.DailyHeartRate)
+                .WithMany(d => d.Samples)
+                .HasForeignKey(s => s.Date)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<HrvSample>(e =>
+        {
+            e.HasKey(s => new { s.Date, s.Timestamp }); // composite PK
+
+            // 1 DailyHRV to many HrvSamples
+            e.HasOne(s => s.DailyHRV)
                 .WithMany(d => d.Samples)
                 .HasForeignKey(s => s.Date)
                 .IsRequired()

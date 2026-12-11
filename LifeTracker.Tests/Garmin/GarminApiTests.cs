@@ -64,6 +64,67 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
         Assert.False(string.IsNullOrEmpty(resBody));
         
     }
+
+    #region /sleep
+    [Fact]
+    public async Task SyncSleep_WithHrv_StoresHrvAndDoesNotCreateHeartRateSamples()
+    {
+        var date = new DateOnly(2026, 9, 4);
+
+        BridgeHandler.Responses["health"] = new HttpResponseMessage(HttpStatusCode.OK);
+        BridgeHandler.Responses[$"sleep?date={date:yyyy-MM-dd}"] = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($$"""
+            {
+              "dailySleepDTO": { "calendarDate": "{{date:yyyy-MM-dd}}", "sleepTimeSeconds": 20000, "avgHeartRate": 56.0 },
+              "sleepHeartRate": [ { "startGMT": 1788000000000, "value": 60 } ],
+              "hrvData": [ { "startGMT": 1788000300000, "value": 56.0 }, { "startGMT": 1788000600000, "value": 75.0 } ],
+              "avgOvernightHrv": 73.0,
+              "hrvStatus": "BALANCED"
+            }
+            """, System.Text.Encoding.UTF8, "application/json")
+        };
+
+        var res = await _client.PostAsync($"/api/garmin/sync/sleep?date={date:yyyy-MM-dd}", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        var hrvRes = await _client.GetAsync($"/api/garmin/hrv?date={date:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.OK, hrvRes.StatusCode);
+        var hrvBody = await hrvRes.Content.ReadAsStringAsync();
+        Assert.Contains("BALANCED", hrvBody);
+        Assert.Contains("73", hrvBody);
+
+        // sleep heart rate must not be written, the heart rate sync owns those samples
+        var heartRes = await _client.GetAsync($"/api/garmin/heartrate?date={date:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.NoContent, heartRes.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetDay_WithHrv_IncludesHrvInComposite()
+    {
+        var date = new DateOnly(2026, 9, 4);
+
+        BridgeHandler.Responses["health"] = new HttpResponseMessage(HttpStatusCode.OK);
+        BridgeHandler.Responses[$"sleep?date={date:yyyy-MM-dd}"] = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($$"""
+            {
+              "dailySleepDTO": { "calendarDate": "{{date:yyyy-MM-dd}}", "sleepTimeSeconds": 20000 },
+              "hrvData": [ { "startGMT": 1788000300000, "value": 56.0 } ],
+              "avgOvernightHrv": 73.0,
+              "hrvStatus": "BALANCED"
+            }
+            """, System.Text.Encoding.UTF8, "application/json")
+        };
+
+        var syncRes = await _client.PostAsync($"/api/garmin/sync/sleep?date={date:yyyy-MM-dd}", null);
+        Assert.Equal(HttpStatusCode.OK, syncRes.StatusCode);
+
+        var dayRes = await _client.GetAsync($"/api/garmin/day?date={date:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.OK, dayRes.StatusCode);
+        Assert.Contains("\"hrv\"", await dayRes.Content.ReadAsStringAsync());
+    }
+    #endregion
     
     #region /heartrate
     [Fact]

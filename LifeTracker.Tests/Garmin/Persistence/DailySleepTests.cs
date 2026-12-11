@@ -1,4 +1,4 @@
-﻿using LifeTracker.Entities.Garmin;
+using LifeTracker.Entities.Garmin;
 using LifeTracker.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,7 +16,7 @@ public class DailySleepTests
 
     static GarminBridgeService CreateService(AppDbContext db) =>
         new(new HttpClient { BaseAddress = new Uri("http://127.0.0.1/") }, db,
-            NullLogger<GarminBridgeService>.Instance);
+            NullLogger<GarminBridgeService>.Instance, Microsoft.Extensions.Options.Options.Create(new LifeTracker.Configuration.GarminSyncOptions()));
 
     static DailySleep Sleep(DateOnly date, int total, int stress) => new()
     {
@@ -37,9 +37,8 @@ public class DailySleepTests
         var service = CreateService(db);
         var date = new DateOnly(2026, 8, 18);
 
-        // TODO add tests for associated HeartRateSamples too 
-        await service.SaveDailySleep(Sleep(date, 20000, 8), []);
-        await service.SaveDailySleep(Sleep(date, 22920, 11), []);
+        await service.SaveDailySleep(Sleep(date, 20000, 8));
+        await service.SaveDailySleep(Sleep(date, 22920, 11));
 
         // Verify Upsert went properly by checking that only 1 row exists and that it's values have been updated
         var rows = await db.DailySleeps.ToListAsync();
@@ -66,7 +65,7 @@ public class DailySleepTests
         var service = CreateService(db);
         var date = new DateOnly(2026, 8, 18);
 
-        await service.SaveDailySleep(Sleep(date, 22920, 11), []);
+        await service.SaveDailySleep(Sleep(date, 22920, 11));
 
         var result = await service.GetSleepByDay(date);
 

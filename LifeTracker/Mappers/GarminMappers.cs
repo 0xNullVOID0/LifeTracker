@@ -27,6 +27,22 @@ public static class GarminMapping
         Date = dto.CalendarDate, Average = dto.AvgStressLevel, Max = dto.MaxStressLevel,
     };
 
+    internal static DailyHRV MapToHrv(SleepResponseDTO dto) => new()
+    {
+        Date = dto.DailySleep.CalendarDate,
+        AvgOvernightHrv = dto.AvgOvernightHrv,
+        Status = dto.HrvStatus,
+
+        // Skip samples without a value, the bridge emits nulls on gaps just like the heart rate stream
+        Samples = dto.HrvData?.Where(v => v.Value.HasValue)
+            .Select(v => new HrvSample
+            {
+                Date = dto.DailySleep.CalendarDate, // foreign Key
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(v.StartGmt),
+                Value = v.Value!.Value
+            }).ToList() ?? []
+    };
+
     internal static DailySleep MapToEntity(SleepResponseDTO dto)
     {
         var d = dto.DailySleep;

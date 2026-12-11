@@ -28,6 +28,9 @@ public partial class GarminBridgeService(
     public async Task<DailySleep?> GetSleepByDay(DateOnly date) =>
         await context.DailySleeps.AsNoTracking().FirstOrDefaultAsync(d => d.Date == date);
 
+    public async Task<DailyHRV?> GetHrvByDay(DateOnly date) =>
+        await context.DailyHRVs.AsNoTracking().Include(d => d.Samples).AsSplitQuery().FirstOrDefaultAsync(d => d.Date == date);
+
     public async Task<object?> GarminBridgeHealthCheck() =>
         await httpclient.GetFromJsonAsync<object?>("health");
 
@@ -38,11 +41,12 @@ public partial class GarminBridgeService(
         DailyHeartRate? heart = await GetHeartRateByDay(date);
         DailyStress? stress = await GetStressByDay(date);
         DailySleep? sleep = await GetSleepByDay(date);
+        DailyHRV? hrv = await GetHrvByDay(date);
 
-        if (heart is null && stress is null && sleep is null)
+        if (heart is null && stress is null && sleep is null && hrv is null)
             return null;
 
-        return new GarminDay(date, heart, stress, sleep);
+        return new GarminDay(date, heart, stress, sleep, hrv);
     }
 
     // Gets stored Garmin days with optional date range
@@ -53,19 +57,23 @@ public partial class GarminBridgeService(
             .Include(d => d.Samples).AsSplitQuery();
         IQueryable<DailyStress> stressQuery = context.DailyStresses.AsNoTracking();
         IQueryable<DailySleep> sleepQuery = context.DailySleeps.AsNoTracking();
+        IQueryable<DailyHRV> hrvQuery = context.DailyHRVs.AsNoTracking().Include(d => d.Samples).AsSplitQuery();
 
         heartQuery = InDateRange(heartQuery, start, end);
         stressQuery = InDateRange(stressQuery, start, end);
         sleepQuery = InDateRange(sleepQuery, start, end);
+        hrvQuery = InDateRange(hrvQuery, start, end);
 
         List<DailyHeartRate> heartRates = await heartQuery.ToListAsync();
         List<DailyStress> stresses = await stressQuery.ToListAsync();
         List<DailySleep> sleeps = await sleepQuery.ToListAsync();
+        List<DailyHRV> HRVs = await hrvQuery.ToListAsync();
 
         // index records by date for fast lookup and combining
         var heartByDate = heartRates.ToDictionary(x => x.Date);
         var stressByDate = stresses.ToDictionary(x => x.Date);
         var sleepByDate = sleeps.ToDictionary(x => x.Date);
+        var hrvByDate = HRVs.ToDictionary(x => x.Date);
 
         // get all possible dates across the entities, newest to oldest
         var dates = heartByDate.Keys.Union(stressByDate.Keys).Union(sleepByDate.Keys).OrderByDescending(d => d);
@@ -76,20 +84,20 @@ public partial class GarminBridgeService(
             heartByDate.TryGetValue(date, out var heart);
             stressByDate.TryGetValue(date, out var stress);
             sleepByDate.TryGetValue(date, out var sleep);
+            hrvByDate.TryGetValue(date, out var hrv);
 
             // skip entries where both heart and stress are null, sleep can be nullable so its not required
             if (heart is null && stress is null)
                 continue;
 
-            days.Add(new GarminDay(date, heart, stress, sleep));
+            days.Add(new GarminDay(date, heart, stress, sleep, hrv));
         }
 
         return days;
     }
 
-    // Each bound is applied independently; a one-sided range leaves the other side unbounded
-    private static IQueryable<T> InDateRange<T>(IQueryable<T> query, DateOnly? start, DateOnly? end)
-        where T : GarminEntity
+    // Each range is applied independently, a one sided range leaves the other side unbounded
+    private static IQueryable<T> InDateRange<T>(IQueryable<T> query, DateOnly? start, DateOnly? end) where T : GarminEntity
     {
         if (start is { } from) query = query.Where(d => d.Date >= from);
         if (end is { } to) query = query.Where(d => d.Date <= to);
@@ -245,12 +253,17 @@ public partial class GarminBridgeService(
         DailyStress? stress = await SyncStressLevelByDay(date, cancellationToken);
         DailySleep? sleep = await SyncSleepByDay(date, cancellationToken);
 
-        if (heart is null && stress is null && sleep is null)
+        // HRV arrives in the sleep payload, read it back so the returned day reflects what was stored
+        DailyHRV? hrv = await GetHrvByDay(date);
+
+        if (heart is null && stress is null && sleep is null && hrv is null)
             return null;
 
-        return new GarminDay(date, heart, stress, sleep);
+        return new GarminDay(date, heart, stress, sleep, hrv);
     }
 
+
+    // TODO refactor reducing repeated code?
     public async Task<DailyHeartRate?> SyncHeartRateByDay(DateOnly date, CancellationToken cancellationToken = default)
     {
         var heartDTO = await FetchFromBridgeAsync<DailyHeartRateDTO>("heartrate", date, cancellationToken);
@@ -280,7 +293,12 @@ public partial class GarminBridgeService(
             return null;
 
         DailySleep dailySleep = MapToEntity(sleepDTO);
-        await SaveDailySleep(dailySleep, sleepDTO.SleepHeartRate, cancellationToken);
+        await SaveDailySleep(dailySleep, cancellationToken);
+
+        // HRV is only exposed through the sleep payload, save it when Garmin included any
+        if (sleepDTO.HrvData is { Count: > 0 } || sleepDTO.AvgOvernightHrv is not null)
+            await SaveDailyHrv(MapToHrv(sleepDTO), cancellationToken);
+
         return dailySleep;
     }
 

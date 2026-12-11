@@ -1,4 +1,3 @@
-using LifeTracker.DTOs.Garmin;
 using LifeTracker.Entities.Garmin;
 using Microsoft.EntityFrameworkCore;
 
@@ -48,8 +47,8 @@ public partial class GarminBridgeService
 
     // TODO proper handling of same timestamp data, either all local or all gmt,
 
-    // Upserts DailySleep with it's related HeartRateSamples
-    internal async Task SaveDailySleep(DailySleep dailySleep, List<GarminTimeSampleDTO>? heartRates, CancellationToken cancellationToken = default)
+    // Upserts the DailySleep summary for a date
+    internal async Task SaveDailySleep(DailySleep dailySleep, CancellationToken cancellationToken = default)
     {
         if (dailySleep is null)
             return;
@@ -76,50 +75,10 @@ public partial class GarminBridgeService
                 existing.AvgSleepStress = dailySleep.AvgSleepStress;
                 existing.AvgHeartRate = dailySleep.AvgHeartRate;
                 //existing.RestingHeartRate = dailySleep.RestingHeartRate;
-                //existing.AvgOvernightHrv = dailySleep.AvgOvernightHrv;
             }
             else
             {
                 context.DailySleeps.Add(dailySleep);
-            }
-
-            // map incoming DTOs into a lookup dictionary by timestamp and skip samples without a heart rate reading (the bridge emits null value on gaps)
-            var incomingSamples = heartRates?
-                .Where(v => v.Value.HasValue)
-                .ToDictionary(
-                    v => DateTimeOffset.FromUnixTimeMilliseconds(v.StartGmt), //TODO timezones
-                    v => v.Value!.Value
-                ) ?? new Dictionary<DateTimeOffset, int>();
-
-            if (incomingSamples.Count > 0)
-            {
-                var timestamps = incomingSamples.Keys.ToList();
-
-                // find any existing HeartRateSamples in DB by timestamp
-                var existingSamples = await context.HeartRateSamples
-                    .Where(s => s.Date == date && timestamps.Contains(s.Timestamp))
-                    .ToListAsync(cancellationToken);
-
-                // update and mark existing records as sleeping
-                foreach (var sample in existingSamples)
-                {
-                    sample.Sleeping = true;
-                    incomingSamples.Remove(sample
-                        .Timestamp); // remove rows we updated from sleep heartrate samples, probably unneccsary but better safe than sorry for now
-                }
-
-                // TODO probably unneccsary since heart rate already gets the same by default?
-                // create new HeartRateSamples for the ones that werent already in DB
-                var newSamples = incomingSamples.Select(kvp => new HeartRateSample
-                {
-                    Date = date, Timestamp = kvp.Key, BPM = kvp.Value, Sleeping = true
-                }).ToList();
-
-                if (newSamples.Count > 0)
-                {
-                    // TODO if dailyheartrate for given date doesnt exist "yet" while fetching sleep for that date first we get error so always fetch dailyheart first but still catch error evne though it prob would never happen with how data would properly be fetched in order with normal use
-                    context.HeartRateSamples.AddRange(newSamples);
-                }
             }
 
             await context.SaveChangesAsync(cancellationToken);
@@ -127,6 +86,42 @@ public partial class GarminBridgeService
         catch (DbUpdateException ex)
         {
             logger.LogError(ex, "Database error saving DailySleep for {Date}", dailySleep.Date);
+            throw;
+        }
+    }
+
+    // Upserts DailyHRV with its related HrvSamples, HRV only comes in through the sleep payload
+    internal async Task SaveDailyHrv(DailyHRV dailyHrv, CancellationToken cancellationToken = default)
+    {
+        if (dailyHrv is null)
+            return;
+
+        try
+        {
+            var existing = await context.DailyHRVs.Include(d => d.Samples)
+                .FirstOrDefaultAsync(d => d.Date == dailyHrv.Date, cancellationToken);
+
+            if (existing is not null)
+            {
+                existing.AvgOvernightHrv = dailyHrv.AvgOvernightHrv;
+                existing.Status = dailyHrv.Status;
+
+                // Delete old samples from the context to prevent orphaned records/foreign key conflicts
+                context.HrvSamples.RemoveRange(existing.Samples);
+
+                // Attach the new sample list
+                existing.Samples = dailyHrv.Samples;
+            }
+            else
+            {
+                context.DailyHRVs.Add(dailyHrv);
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            logger.LogError(ex, "Database error occurred while trying to save/update DailyHRV for date {Date}", dailyHrv.Date);
             throw;
         }
     }
