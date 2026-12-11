@@ -1,7 +1,8 @@
-﻿using LifeTracker.Entities.Garmin;
+using LifeTracker.Entities.Garmin;
 using LifeTracker.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using static LifeTracker.Tests.Garmin.GarminTestHelpers;
 
 namespace LifeTracker.Tests.Garmin.Persistence;
 
@@ -13,10 +14,6 @@ public class DailyStressTests
             .Options;
         return new AppDbContext(options);
     }
-
-    static GarminBridgeService CreateService(AppDbContext db) =>
-        new(new HttpClient { BaseAddress = new Uri("http://127.0.0.1/") }, db,
-            NullLogger<GarminBridgeService>.Instance);
 
     [Fact]
     public async Task SaveDailyStress_TwiceSameDate_UpdatesSingleRow()
