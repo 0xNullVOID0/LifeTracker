@@ -146,10 +146,16 @@ builder.Services.AddHttpClient<GarminBridgeService>(client =>
 });
 
 builder.Services.AddOptions<ReceiptScanOptions>().Bind(builder.Configuration.GetSection(ReceiptScanOptions.Section))
-    .Validate(l => l.HourlyLimit > 0 && l.DailyLimit > 0, "RateLimiting:ReceiptScan limits must be positive.")
-    .Validate(l => l.HourlyLimit <= l.DailyLimit, "RateLimiting:ReceiptScan:HourlyLimit must not exceed DailyLimit.")
+    .Validate(l => l.HourlyLimit > 0 && l.DailyLimit > 0, "RateLimiting:ReceiptScan limits must be positive")
+    .Validate(l => l.HourlyLimit <= l.DailyLimit, "RateLimiting:ReceiptScan:HourlyLimit must not exceed DailyLimit")
     .ValidateOnStart();
 builder.Services.AddSingleton<ReceiptScanRateLimiter>();
+
+builder.Services.AddOptions<GarminSyncOptions>().Bind(builder.Configuration.GetSection(GarminSyncOptions.Section))
+    .Validate(g => g.DayDelayMilliseconds >= 0, "RateLimiting:GarminSync:DayDelayMilliseconds must not be negative")
+    .Validate(g => g.MaxRangeDays >= 1, "RateLimiting:GarminSync:MaxRangeDays must be at least 1")
+    .ValidateOnStart();
+
 builder.Services.Configure<CronometerBridgeOptions>(builder.Configuration.GetSection(CronometerBridgeOptions.Section));
 builder.Services.AddHttpClient<CronometerBridgeService>(client =>
 {

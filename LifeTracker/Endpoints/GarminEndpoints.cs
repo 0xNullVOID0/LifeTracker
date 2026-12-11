@@ -18,13 +18,20 @@ public static class GarminEndpoints
 
         // TODO add limits, rate limits, .WithLimit
         // Get Endpoints
-        group.MapGet("/all", async (GarminBridgeService service) => // TODO add optional start and or end range to it
+        group.MapGet("/all", async (DateOnly? start, DateOnly? end, GarminBridgeService service) =>
             {
-                var data = await service.GetAllGarminDays();
+                // Only reject when both start & from are given but reversed (to < from)
+                // Null check with { } and extract values into from and to for quick shorthand checks 
+                if (start is { } from && end is { } to && to < from)
+                    return Results.Problem(title: "Invalid Date Range",
+                        detail: $"End date ({to:yyyy-MM-dd}) must not be before start date ({from:yyyy-MM-dd}).",
+                        statusCode: StatusCodes.Status400BadRequest);
+
+                var data = await service.GetAllGarminDays(start, end);
                 return data.Count > 0 ? Results.Ok(data) : Results.NoContent();
             })
             .WithName("GetAllGarminDays").WithSummary("Get all stored Garmin days data from the database")
-            .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress and or sleep from the database")
+            .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress and or sleep from the database. Optional inclusive start/end (yyyy-MM-dd) limit the range read from the database.")
             .Produces<IReadOnlyList<GarminDay>>(StatusCodes.Status200OK).Produces(StatusCodes.Status204NoContent);
 
         group.MapPost("/sync/backfill", async (int? days, GarminBridgeService service, CancellationToken cancellationToken) =>
@@ -66,7 +73,7 @@ public static class GarminEndpoints
                     }
                 })
             .WithName("SyncDateRange").WithSummary("Sync a specific date range of Garmin days into the database")
-            .WithDescription("Syncs all Garmin data from the start date up to and including the end date (defaults to the start date). Ranges are limited to 31 days.")
+            .WithDescription("Syncs all Garmin data from the start date up to and including the end date (defaults to the start date). Ranges are limited to the configured maximum (RateLimiting:GarminSync:MaxRangeDays, default 31 days).")
             .Produces<GarminBridgeService.BackfillResult>(200).ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
