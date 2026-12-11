@@ -4,6 +4,7 @@ using LifeTracker.Configuration;
 using LifeTracker.DTOs.Garmin;
 using LifeTracker.Entities;
 using LifeTracker.Entities.Garmin;
+using LifeTracker.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using static LifeTracker.Mappers.GarminMapping;
@@ -14,7 +15,8 @@ public partial class GarminBridgeService(
     HttpClient httpclient,
     AppDbContext context,
     ILogger<GarminBridgeService> logger,
-    IOptions<GarminSyncOptions> syncOptions)
+    IOptions<GarminSyncOptions> syncOptions,
+    AppClock clock)
 {
     private readonly GarminSyncOptions _sync = syncOptions.Value;    
     #region Getters
@@ -151,7 +153,7 @@ public partial class GarminBridgeService(
     {
         // cap backfill to 1 month to prevent overloading the Garmin API and getting rate limited. TODO add slower background task later for syncing long term profile data
         days = Math.Clamp(days, 1, _sync.MaxRangeDays);
-        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+        DateOnly today = clock.Today();
         return await SyncDateRange(today.AddDays(-(days - 1)), today, cancellationToken);
     }
 
@@ -159,7 +161,7 @@ public partial class GarminBridgeService(
     // Both dates are optional and defaults to today. Omitted end defaults to the start date, omitted start defaults to the end date,
     public async Task<BackfillResult> SyncDateRange(DateOnly? start = null, DateOnly? end = null, CancellationToken cancellationToken = default)
     {
-        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+        DateOnly today = clock.Today();
         if (start is null && end is null)
             start = today;
 
