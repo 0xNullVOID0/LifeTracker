@@ -20,6 +20,7 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
         // Responses is static, so it outlives the per test class instance 
         // Clearing here keeps each test's bridge setup self contained instead of relying on test execution order.
         BridgeHandler.Responses.Clear();
+        BridgeHandler.Failures.Clear();
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -367,6 +368,35 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
 
         var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=2026-08-20", null);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncHeartRate_BridgeTimeout_Returns504()
+    {
+        // HttpClient timeout surfaces as TaskCanceledException with the request token still not cancelled
+        MockBridgeHealth();
+        BridgeHandler.Failures["heartrate?date=2026-08-20"] =
+            new TaskCanceledException("The request timed out.", new TimeoutException());
+
+        var res = await _client.PostAsync("/api/garmin/sync/heartrate?date=2026-08-20", null);
+        Assert.Equal(HttpStatusCode.GatewayTimeout, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SyncRange_BridgeTimeout_Returns200WithStoppedAt()
+    {
+        var date = new DateOnly(2026, 8, 20);
+
+        MockBridgeHealth();
+        BridgeHandler.Failures[$"heartrate?date={date:yyyy-MM-dd}"] =
+            new TaskCanceledException("The request timed out.", new TimeoutException());
+
+        var res = await _client.PostAsync($"/api/garmin/sync/range?start={date:yyyy-MM-dd}&end={date:yyyy-MM-dd}", null);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+
+        var body = await res.Content.ReadAsStringAsync();
+        Assert.Contains("stoppedAt", body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("timed out", body, StringComparison.OrdinalIgnoreCase);
     }
 
     static void MockBridgeHealth(HttpStatusCode status = HttpStatusCode.OK) =>

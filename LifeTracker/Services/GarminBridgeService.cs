@@ -53,7 +53,7 @@ public partial class GarminBridgeService(
 
     // Gets stored Garmin days with optional date range
     // Filtering happens in SQL so only the requested rows and their samples are read (was fetched all and filtered in .NET before) 
-    public async Task<IReadOnlyList<GarminDay>> GetAllGarminDays(DateOnly? start = null, DateOnly? end = null)
+    public async Task<IReadOnlyList<GarminDay>> GetAllGarminDays(DateOnly? start = null, DateOnly? end = null, CancellationToken cancellationToken = default)
     {
         IQueryable<DailyHeartRate> heartQuery = context.DailyHeartRates.AsNoTracking()
             .Include(d => d.Samples).AsSplitQuery();
@@ -66,10 +66,10 @@ public partial class GarminBridgeService(
         sleepQuery = InDateRange(sleepQuery, start, end);
         hrvQuery = InDateRange(hrvQuery, start, end);
 
-        List<DailyHeartRate> heartRates = await heartQuery.ToListAsync();
-        List<DailyStress> stresses = await stressQuery.ToListAsync();
-        List<DailySleep> sleeps = await sleepQuery.ToListAsync();
-        List<DailyHRV> HRVs = await hrvQuery.ToListAsync();
+        List<DailyHeartRate> heartRates = await heartQuery.ToListAsync(cancellationToken);
+        List<DailyStress> stresses = await stressQuery.ToListAsync(cancellationToken);
+        List<DailySleep> sleeps = await sleepQuery.ToListAsync(cancellationToken);
+        List<DailyHRV> HRVs = await hrvQuery.ToListAsync(cancellationToken);
 
         // index records by date for fast lookup and combining
         var heartByDate = heartRates.ToDictionary(x => x.Date);
@@ -198,6 +198,12 @@ public partial class GarminBridgeService(
                 // Client cancelled or disconnected, the days already synced are kept
                 logger.LogInformation("Range sync cancelled at {Date} after {Synced} synced and {Empty} empty days", date, synced, empty);
                 throw;
+            }
+            catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // HttpClient timeout (not a client disconnect), stop the range like a bridge error but keep the synced days
+                logger.LogWarning(ex, "Range sync stopped at {Date} because the bridge request timed out", date);
+                return new BackfillResult(synced, empty, StoppedAt: date, Error: "Garmin Connect Bridge request timed out.");
             }
 
             await Task.Delay(_sync.DayDelayMilliseconds, cancellationToken); // delay to prevent hard spamming the official Garmin API and get rate limited

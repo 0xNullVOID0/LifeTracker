@@ -138,6 +138,9 @@ builder.Services.Configure<GarminBridgeOptions>(builder.Configuration.GetSection
 builder.Services.AddHttpClient<GarminBridgeService>(client =>
 {
     client.BaseAddress = builder.Configuration.GetRequiredUri("APIs:GarminConnect");
+
+    // Per .NET -> Python bridge GET, not per sync: a range sync issues one call per endpoint per day and each gets its own window, so a stuck call fails at 45s instead of hanging for the 100s default
+    client.Timeout = TimeSpan.FromSeconds(45);
     
     // set API key in header for python bridge auth
     var apiKey = builder.Configuration[$"{GarminBridgeOptions.Section}:ApiKey"];

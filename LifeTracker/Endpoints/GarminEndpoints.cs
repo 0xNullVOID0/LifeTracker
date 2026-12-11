@@ -18,7 +18,7 @@ public static class GarminEndpoints
 
         // TODO add limits, rate limits, .WithLimit
         // Get Endpoints
-        group.MapGet("/all", async (DateOnly? start, DateOnly? end, GarminBridgeService service) =>
+        group.MapGet("/all", async (DateOnly? start, DateOnly? end, GarminBridgeService service, CancellationToken cancellationToken) =>
             {
                 // Only reject when both start & from are given but reversed (to < from)
                 // Null check with { } and extract values into from and to for quick shorthand checks 
@@ -27,7 +27,7 @@ public static class GarminEndpoints
                         detail: $"End date ({to:yyyy-MM-dd}) must not be before start date ({from:yyyy-MM-dd}).",
                         statusCode: StatusCodes.Status400BadRequest);
 
-                var data = await service.GetAllGarminDays(start, end);
+                var data = await service.GetAllGarminDays(start, end, cancellationToken);
                 return data.Count > 0 ? Results.Ok(data) : Results.NoContent();
             })
             .WithName("GetAllGarminDays").WithSummary("Get all stored Garmin days data from the database")

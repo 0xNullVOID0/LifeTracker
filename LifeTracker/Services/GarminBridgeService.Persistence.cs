@@ -9,9 +9,6 @@ public partial class GarminBridgeService
     // Upserts DailyHeartRate with it's related HeartRateSamples
     internal async Task SaveDailyHeartRate(DailyHeartRate dailyHeart, CancellationToken cancellationToken = default)
     {
-        if (dailyHeart is null)
-            return;
-
         try
         {
             // Check if a record already exists for this date including possible child HeartRateSamples
