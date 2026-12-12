@@ -52,30 +52,16 @@ public partial class GarminBridgeService(
     }
 
     // Gets stored Garmin days with optional date range
-    // Filtering happens in SQL so only the requested rows and their samples are read (was fetched all and filtered in .NET before) 
+    // Filtering happens in SQL so only the requested rows and their samples are read (was fetched all and filtered in .NET before)
+    // Results are indexed by date and combined in memory
     public async Task<IReadOnlyList<GarminDay>> GetAllGarminDays(DateOnly? start = null, DateOnly? end = null, CancellationToken cancellationToken = default)
     {
-        IQueryable<DailyHeartRate> heartQuery = context.DailyHeartRates.AsNoTracking()
-            .Include(d => d.Samples).AsSplitQuery();
-        IQueryable<DailyStress> stressQuery = context.DailyStresses.AsNoTracking();
-        IQueryable<DailySleep> sleepQuery = context.DailySleeps.AsNoTracking();
-        IQueryable<DailyHRV> hrvQuery = context.DailyHRVs.AsNoTracking().Include(d => d.Samples).AsSplitQuery();
-
-        heartQuery = InDateRange(heartQuery, start, end);
-        stressQuery = InDateRange(stressQuery, start, end);
-        sleepQuery = InDateRange(sleepQuery, start, end);
-        hrvQuery = InDateRange(hrvQuery, start, end);
-
-        List<DailyHeartRate> heartRates = await heartQuery.ToListAsync(cancellationToken);
-        List<DailyStress> stresses = await stressQuery.ToListAsync(cancellationToken);
-        List<DailySleep> sleeps = await sleepQuery.ToListAsync(cancellationToken);
-        List<DailyHRV> HRVs = await hrvQuery.ToListAsync(cancellationToken);
-
-        // index records by date for fast lookup and combining
-        var heartByDate = heartRates.ToDictionary(x => x.Date);
-        var stressByDate = stresses.ToDictionary(x => x.Date);
-        var sleepByDate = sleeps.ToDictionary(x => x.Date);
-        var hrvByDate = HRVs.ToDictionary(x => x.Date);
+        
+        // one query per entity (and their samples via split query) so rows can't multiply across tables, each indexed by date
+        var heartByDate = await ToDateIndex(context.DailyHeartRates.AsNoTracking().Include(d => d.Samples).AsSplitQuery(), start, end, cancellationToken);
+        var stressByDate = await ToDateIndex(context.DailyStresses.AsNoTracking(), start, end, cancellationToken);
+        var sleepByDate = await ToDateIndex(context.DailySleeps.AsNoTracking(), start, end, cancellationToken);
+        var hrvByDate = await ToDateIndex(context.DailyHRVs.AsNoTracking().Include(d => d.Samples).AsSplitQuery(), start, end, cancellationToken);
 
         // get all possible dates across the entities, newest to oldest
         var dates = heartByDate.Keys.Union(stressByDate.Keys).Union(sleepByDate.Keys).OrderByDescending(d => d);
@@ -98,7 +84,13 @@ public partial class GarminBridgeService(
         return days;
     }
 
-    // Each range is applied independently, a one sided range leaves the other side unbounded
+    // Applies the optional date range and indexes results by date for fast lookup and combining.
+    private static async Task<Dictionary<DateOnly, T>> ToDateIndex<T>(IQueryable<T> query, DateOnly? start, DateOnly? end, CancellationToken cancellationToken) where T : GarminEntity
+    {
+        return (await InDateRange(query, start, end).ToListAsync(cancellationToken)).ToDictionary(x => x.Date);
+    }
+
+    // Start/end are applied independently, a one sided range leaves the other side unbounded
     private static IQueryable<T> InDateRange<T>(IQueryable<T> query, DateOnly? start, DateOnly? end) where T : GarminEntity
     {
         if (start is { } from) query = query.Where(d => d.Date >= from);
@@ -271,34 +263,28 @@ public partial class GarminBridgeService(
     }
 
 
-    // TODO refactor reducing repeated code?
-    public async Task<DailyHeartRate?> SyncHeartRateByDay(DateOnly date, CancellationToken cancellationToken = default)
+    // Shared flow: fetch DTO from bridge, null-check, map to entity, save, return entity.
+    private async Task<TEntity?> SyncByDay<TDTO, TEntity>(string endpoint, Func<TDTO, TEntity> map,
+        Func<TEntity, CancellationToken, Task> save, DateOnly date, CancellationToken cancellationToken)
     {
-        var heartDTO = await FetchFromBridgeAsync<DailyHeartRateDTO>("heartrate", date, cancellationToken);
-        if (heartDTO is null)
-            return null;
+        var dto = await FetchFromBridgeAsync<TDTO>(endpoint, date, cancellationToken);
+        if (dto is null) return default(TEntity)!;
 
-        DailyHeartRate dailyHeart = MapToEntity(heartDTO);
-        await SaveDailyHeartRate(dailyHeart, cancellationToken);
-        return dailyHeart;
+        var entity = map(dto);
+        await save(entity, cancellationToken);
+        return entity;
     }
 
-    public async Task<DailyStress?> SyncStressLevelByDay(DateOnly date, CancellationToken cancellationToken = default)
-    {
-        var stressDTO = await FetchFromBridgeAsync<DailyStressDTO>("stress", date, cancellationToken);
-        if (stressDTO is null)
-            return null;
+    public async Task<DailyHeartRate?> SyncHeartRateByDay(DateOnly date, CancellationToken cancellationToken = default) =>
+        await SyncByDay<DailyHeartRateDTO, DailyHeartRate>("heartrate", MapToEntity, SaveDailyHeartRate, date, cancellationToken);
 
-        DailyStress dailyStress = MapToEntity(stressDTO);
-        await SaveDailyStress(dailyStress, cancellationToken);
-        return dailyStress;
-    }
+    public async Task<DailyStress?> SyncStressLevelByDay(DateOnly date, CancellationToken cancellationToken = default) =>
+        await SyncByDay<DailyStressDTO, DailyStress>("stress", MapToEntity, SaveDailyStress, date, cancellationToken);
 
     public async Task<DailySleep?> SyncSleepByDay(DateOnly date, CancellationToken cancellationToken = default)
     {
         var sleepDTO = await FetchFromBridgeAsync<SleepResponseDTO>("sleep", date, cancellationToken);
-        if (sleepDTO is null)
-            return null;
+        if (sleepDTO is null) return null;
 
         DailySleep dailySleep = MapToEntity(sleepDTO);
         await SaveDailySleep(dailySleep, cancellationToken);
