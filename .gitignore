@@ -256,6 +256,7 @@ Generated_Code/
 # because we have git ;-)
 _UpgradeReport_Files/
 Backup*/
+/backups/
 UpgradeLog*.XML
 UpgradeLog*.htm
 ServiceFabricBackup/
@@ -367,6 +368,7 @@ FodyWeavers.xsd
 docker-compose.override.yml
 .idea
 .vs
+/logs/
 /LifeTracker/logs/
 /LifeTracker/txt/
 /LifeTracker/Bridges/garmin/.env
@@ -378,5 +380,5 @@ docker-compose.override.yml
 /LifeTracker/Bridges/ESP32RoomClimate/secrets.h
 /LifeTracker/Bridges/ESP32RoomClimate/secrets.local.h
 /LifeTracker/Bridges/ESP32RoomClimate/build/
-/logs/
 /LifeTracker/Bridges/garmin/logs/
+/LifeTracker/appsettings.Development.json
