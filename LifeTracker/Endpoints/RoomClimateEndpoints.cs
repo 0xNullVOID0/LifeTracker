@@ -62,16 +62,9 @@ public static class RoomClimateEndpoints
             .Produces(StatusCodes.Status401Unauthorized);
 
         // TODO fix handling route getting bad, wrong or not filled in json values
-        group.MapPost("/", async (RoomClimateIngestDTO body, ESP32Service service) =>
+        group.MapPost("/", async (RoomClimateMeasurementDTO body, ESP32Service service) =>
         {
-            var measurement = new RoomClimateMeasurement
-            {
-                Timestamp = body.Timestamp,
-                CO2 = body.CO2,
-                Temperature = body.Temperature,
-                Humidity = body.Humidity
-            };
-            await service.SaveRoomClimate(measurement);
+            await service.SaveRoomClimate(body.ToEntity());
             return Results.Ok(new { success = true });                                                                                            
         }).WithName("PostRoomClimate").WithSummary("Ingest room climate measurements from ESP32 sensors")
         .AllowAnonymous()

@@ -150,12 +150,13 @@ public partial class GarminBridgeService
 
     // Syncs child samples by key instead of EF issuing individual DELETEs and INSERTs for every sample on resync (INSERTs on initial sync) 
     // Deletes removed samples, updates changed ones, adds new ones (unchanged samples are skipped entirely)
-    private static void SyncSamples<T>(List<T> existing, List<T> incoming, Func<T, object> keySelector, Action<T, T> updateExisting)
+    // Generic TKey avoids wrapping value type keys like DateTimeOffset timestamps into object on every sample and bloating heap
+    private static void SyncSamples<T, TKey>(List<T> existing, List<T> incoming, Func<T, TKey> keySelector, Action<T, T> updateExisting) where TKey : notnull
     {
         if (existing is null || incoming is null)
             return;
 
-        var incomingByKey = incoming.GroupBy(k => keySelector(k))
+        var incomingByKey = incoming.GroupBy(keySelector)
             .ToDictionary(g => g.Key, g => g.First());
 
         // Remove samples no longer present
@@ -167,7 +168,7 @@ public partial class GarminBridgeService
         foreach (var src in incoming)
         {
             var key = keySelector(src);
-            var dst = existing.FirstOrDefault(e => Equals(keySelector(e), key));
+            var dst = existing.FirstOrDefault(e => EqualityComparer<TKey>.Default.Equals(keySelector(e), key));
             
             if (dst is not null)
                 updateExisting(dst, src);

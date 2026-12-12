@@ -49,12 +49,14 @@ public class RoomClimateIngest
         };
     }
 
-    static bool FixedEquals(string? left, string? right)
+    static bool FixedEquals(string? actual, string? expected)
     {
-        if (string.IsNullOrEmpty(right))
+        if (string.IsNullOrEmpty(expected))
             return false;
-        var a = SHA256.HashData(Encoding.UTF8.GetBytes(left ?? ""));
-        var b = SHA256.HashData(Encoding.UTF8.GetBytes(right));
+
+        var a = SHA256.HashData(Encoding.UTF8.GetBytes(actual ?? ""));
+        var b = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
+        
         return CryptographicOperations.FixedTimeEquals(a, b);
     }
 }

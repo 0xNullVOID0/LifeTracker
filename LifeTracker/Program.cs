@@ -255,6 +255,8 @@ api.MapRoomClimateEndpoints();
 api.MapCronometerEndpoints();
 api.MapEnvEndpoints();
 
+app.MapHealthChecks("/health").AllowAnonymous();
+
 
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
 {
