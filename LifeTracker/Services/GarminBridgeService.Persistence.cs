@@ -21,11 +21,10 @@ public partial class GarminBridgeService
                 existing.Min = dailyHeart.Min;
                 existing.Max = dailyHeart.Max;
 
-                // Delete old samples from the context to prevent orphaned records/foreign key conflicts
-                context.HeartRateSamples.RemoveRange(existing.Samples);
-
-                // Attach the new sample list
-                existing.Samples = dailyHeart.Samples;
+                // Sync samples by timestamp, delete removed, update changed and add new ones
+                // EF issues individual DELETEs and INSERTs for every sample on resync (and INSERTs on initial sync) so syncing by timestamp only touches changed ones
+                SyncSamples(existing.Samples, dailyHeart.Samples, s => s.Timestamp,
+                    (dst, src) => { dst.BPM = src.BPM; dst.Sleeping = src.Sleeping; });
             }
             else
             {
@@ -100,11 +99,10 @@ public partial class GarminBridgeService
                 existing.AvgOvernightHrv = dailyHrv.AvgOvernightHrv;
                 existing.Status = dailyHrv.Status;
 
-                // Delete old samples from the context to prevent orphaned records/foreign key conflicts
-                context.HrvSamples.RemoveRange(existing.Samples);
-
-                // Attach the new sample list
-                existing.Samples = dailyHrv.Samples;
+                // Sync samples by timestamp, delete removed, update changed and add new ones
+                // EF issues individual DELETEs and INSERTs for every sample on resync (and INSERTs on initial sync) so syncing by timestamp only touches changed ones
+                SyncSamples(existing.Samples, dailyHrv.Samples, s => s.Timestamp,
+                    (dst, src) => { dst.Value = src.Value; });
             }
             else
             {
@@ -145,9 +143,36 @@ public partial class GarminBridgeService
         }
         catch (DbUpdateException ex)
         {
-            logger.LogError(ex, "Database error occurred while trying to save/update DailyStress for date {Date}.",
-                dailyStress.Date);
+            logger.LogError(ex, "Database error occurred while trying to save/update DailyStress for {Date}.", dailyStress.Date);
             throw;
+        }
+    }
+
+    // Syncs child samples by key instead of EF issuing individual DELETEs and INSERTs for every sample on resync (INSERTs on initial sync) 
+    // Deletes removed samples, updates changed ones, adds new ones (unchanged samples are skipped entirely)
+    private static void SyncSamples<T>(List<T> existing, List<T> incoming, Func<T, object> keySelector, Action<T, T> updateExisting)
+    {
+        if (existing is null || incoming is null)
+            return;
+
+        var incomingByKey = incoming.GroupBy(k => keySelector(k))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        // Remove samples no longer present
+        for (int i = existing.Count - 1; i >= 0; i--)
+            if (!incomingByKey.ContainsKey(keySelector(existing[i])))
+                existing.RemoveAt(i);
+
+        // Update or add
+        foreach (var src in incoming)
+        {
+            var key = keySelector(src);
+            var dst = existing.FirstOrDefault(e => Equals(keySelector(e), key));
+            
+            if (dst is not null)
+                updateExisting(dst, src);
+            else
+                existing.Add(src);
         }
     }
 }
