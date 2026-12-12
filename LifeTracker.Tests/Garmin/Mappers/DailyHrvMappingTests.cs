@@ -1,4 +1,5 @@
 using LifeTracker.DTOs.Garmin;
+using LifeTracker.Entities.Garmin;
 using static LifeTracker.Mappers.GarminMapping;
 
 namespace LifeTracker.Tests.Garmin.Mappers;
@@ -24,7 +25,7 @@ public class DailyHrvMappingTests
 
         Assert.Equal(new DateOnly(2026, 12, 7), entity.Date);
         Assert.Equal(73.0, entity.AvgOvernightHrv);
-        Assert.Equal("BALANCED", entity.Status);
+        Assert.Equal(HrvStatus.Balanced, entity.Status);
         Assert.Equal(2, entity.Samples.Count);
         Assert.Equal(56.0, entity.Samples[0].Value);
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1796613579000), entity.Samples[0].Timestamp);

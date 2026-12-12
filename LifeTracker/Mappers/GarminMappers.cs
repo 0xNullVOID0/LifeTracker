@@ -1,6 +1,5 @@
 using LifeTracker.DTOs.Garmin;
 using LifeTracker.Entities.Garmin;
-
 namespace LifeTracker.Mappers;
 
 public static class GarminMapping
@@ -31,7 +30,11 @@ public static class GarminMapping
     {
         Date = dto.DailySleep.CalendarDate,
         AvgOvernightHrv = dto.AvgOvernightHrv,
-        Status = dto.HrvStatus,
+
+        // Parse the bridge's hrvStatus string into its enum, Unknown keeps any value Garmin sends that hasn't been mapped yet 
+        // So we never reject valid status and null input stays null
+        Status = dto.HrvStatus is null ? null 
+            : (Enum.TryParse<HrvStatus>(dto.HrvStatus, ignoreCase: true, out var status) ? status : HrvStatus.Unknown),
 
         // Skip samples without a value, the bridge emits nulls on gaps just like the heart rate stream
         Samples = dto.HrvData?.Where(v => v.Value.HasValue)

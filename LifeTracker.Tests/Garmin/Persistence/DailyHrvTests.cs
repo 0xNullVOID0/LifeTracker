@@ -1,5 +1,4 @@
-using LifeTracker.Entities.Garmin;
-using LifeTracker.Services;
+using LifeTracker.Entities.Garmin;using LifeTracker.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using static LifeTracker.Tests.Garmin.GarminTestHelpers;
@@ -18,7 +17,7 @@ public class DailyHrvTests
     {
         Date = date,
         AvgOvernightHrv = avg,
-        Status = "BALANCED",
+        Status = HrvStatus.Balanced,
         Samples = values.Select((v, i) => new HrvSample
         {
             Date = date,
@@ -68,7 +67,7 @@ public class DailyHrvTests
 
         Assert.NotNull(result);
         Assert.Equal(73, result.AvgOvernightHrv);
-        Assert.Equal("BALANCED", result.Status);
+        Assert.Equal(HrvStatus.Balanced, result.Status);
         Assert.Equal(2, result.Samples.Count);
     }
 }

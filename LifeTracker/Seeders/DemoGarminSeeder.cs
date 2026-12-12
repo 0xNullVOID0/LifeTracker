@@ -70,7 +70,7 @@ public static class DemoGarminSeeder
                 {
                     Date = date,
                     AvgOvernightHrv = avgHrv,
-                    Status = "BALANCED",
+                    Status = HrvStatus.Balanced,
                     Samples = MakeHrvSamples(date, startGmt, endGmt, avgHrv)
                 });
             }

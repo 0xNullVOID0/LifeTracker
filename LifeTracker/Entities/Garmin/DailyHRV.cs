@@ -8,8 +8,8 @@ public class DailyHRV : GarminEntity
     [DefaultValue(73.0)]
     public double? AvgOvernightHrv { get; set; }
 
-    [DefaultValue("BALANCED")]
-    public string? Status { get; set; }
+    [DefaultValue(HrvStatus.Balanced)]
+    public HrvStatus? Status { get; set; }
 
     public List<HrvSample> Samples { get; set; } = [];
 }

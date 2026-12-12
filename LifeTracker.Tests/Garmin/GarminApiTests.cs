@@ -92,7 +92,7 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
         var hrvRes = await _client.GetAsync($"/api/garmin/hrv?date={date:yyyy-MM-dd}");
         Assert.Equal(HttpStatusCode.OK, hrvRes.StatusCode);
         var hrvBody = await hrvRes.Content.ReadAsStringAsync();
-        Assert.Contains("BALANCED", hrvBody);
+        Assert.Contains("Balanced", hrvBody);
         Assert.Contains("73", hrvBody);
 
         // sleep heart rate must not be written, the heart rate sync owns those samples

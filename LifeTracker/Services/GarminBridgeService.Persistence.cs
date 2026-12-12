@@ -47,9 +47,6 @@ public partial class GarminBridgeService
     // Upserts the DailySleep summary for a date
     internal async Task SaveDailySleep(DailySleep dailySleep, CancellationToken cancellationToken = default)
     {
-        if (dailySleep is null)
-            return;
-
         DateOnly date = dailySleep.Date;
 
         try
