@@ -17,6 +17,7 @@ CRONOMETER_DATA_DIR (cookie persistence), OPENROUTER_API_KEY (receipt scan).
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import os
@@ -102,6 +103,7 @@ def _find_foods(query: str) -> list[dict]:
             _search_cache().set(key, hits)
             return hits
         except SessionExpiredError as exc:
+            _sessions.gwt = None
             log.warning("food_search query=%r session expired", query)
             raise HTTPException(status_code=502, detail="Cronometer session expired") from exc
         except (RuntimeError, requests.RequestException) as exc:
@@ -142,8 +144,9 @@ def _require_cronometer_credentials() -> None:
 def require_bridge_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
     if not BRIDGE_API_KEY.strip():
         raise HTTPException(status_code=500, detail="CRONOMETER_BRIDGE_API_KEY is not configured")
-    a, b = (x_api_key or "").encode(), BRIDGE_API_KEY.encode()
-    if len(a) != len(b) or not hmac.compare_digest(a, b):
+    a = hashlib.sha256((x_api_key or "").encode("utf-8")).digest()
+    b = hashlib.sha256(BRIDGE_API_KEY.encode("utf-8")).digest()
+    if not hmac.compare_digest(a, b):
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 

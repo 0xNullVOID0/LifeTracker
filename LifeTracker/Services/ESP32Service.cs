@@ -87,6 +87,13 @@ public class ESP32Service
             await _context.SaveChangesAsync();
             return roomClimate;
         }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Retried ESP32 POSTs hit IX_RoomClimateMeasurements_Timestamp_Unique; treat as idempotent.
+            _context.Entry(roomClimate).State = EntityState.Detached;
+            _logger.LogInformation("Duplicate RoomClimateMeasurement for {Timestamp} ignored (idempotent retry)", roomClimate.Timestamp);
+            return roomClimate;
+        }
         catch (DbUpdateException ex)
         {
             _logger.LogError(ex, "Database error occurred while trying to save RoomClimateMeasurement");

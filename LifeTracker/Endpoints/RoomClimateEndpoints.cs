@@ -1,3 +1,4 @@
+using LifeTracker.DTOs.ESP32;
 using LifeTracker.Entities.ESP32;
 using LifeTracker.Filters;
 using LifeTracker.Infrastructure;
@@ -61,13 +62,20 @@ public static class RoomClimateEndpoints
             .Produces(StatusCodes.Status401Unauthorized);
 
         // TODO fix handling route getting bad, wrong or not filled in json values
-        group.MapPost("/", async (RoomClimateMeasurement body, ESP32Service service, IHostEnvironment env) =>
+        group.MapPost("/", async (RoomClimateIngestDTO body, ESP32Service service) =>
         {
-            await service.SaveRoomClimate(body);
+            var measurement = new RoomClimateMeasurement
+            {
+                Timestamp = body.Timestamp,
+                CO2 = body.CO2,
+                Temperature = body.Temperature,
+                Humidity = body.Humidity
+            };
+            await service.SaveRoomClimate(measurement);
             return Results.Ok(new { success = true });                                                                                            
         }).WithName("PostRoomClimate").WithSummary("Ingest room climate measurements from ESP32 sensors")
         .AllowAnonymous()
-        .Produces<RoomClimateMeasurement>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .AddEndpointFilter(DeviceKeyFilter.Require); // ESP32 uses device key instead of JWT for auth
 

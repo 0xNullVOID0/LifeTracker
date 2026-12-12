@@ -1,4 +1,5 @@
-﻿import hmac
+﻿import hashlib
+import hmac
 import logging
 import os
 from pathlib import Path
@@ -59,11 +60,10 @@ def resolve_date(date_str: str | None) -> date:
         raise HTTPException(status_code=400, detail=f"No data for future date {target.isoformat()}",)
     return target
 
-# for checking/comparing API key validity 
+# Hash both sides first so the constant-time compare never leaks key length
 def _fixed_equals(left: str, right: str) -> bool:
-    a, b = left.encode("utf-8"), right.encode("utf-8")
-    if len(a) != len(b):
-        return False
+    a = hashlib.sha256(left.encode("utf-8")).digest()
+    b = hashlib.sha256(right.encode("utf-8")).digest()
     return hmac.compare_digest(a, b)
 
 def require_bridge_api_key(x_api_key = Header(default=None, alias="X-API-Key")):

@@ -51,9 +51,10 @@ public class RoomClimateIngest
 
     static bool FixedEquals(string? left, string? right)
     {
-        var a = Encoding.UTF8.GetBytes(left ?? "");
-        var b = Encoding.UTF8.GetBytes(right ?? "");
-        if (a.Length != b.Length) return false;
+        if (string.IsNullOrEmpty(right))
+            return false;
+        var a = SHA256.HashData(Encoding.UTF8.GetBytes(left ?? ""));
+        var b = SHA256.HashData(Encoding.UTF8.GetBytes(right));
         return CryptographicOperations.FixedTimeEquals(a, b);
     }
 }

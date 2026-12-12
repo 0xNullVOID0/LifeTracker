@@ -57,7 +57,8 @@ public partial class GarminBridgeService(
     public async Task<IReadOnlyList<GarminDay>> GetAllGarminDays(DateOnly? start = null, DateOnly? end = null, CancellationToken cancellationToken = default)
     {
         
-        // one query per entity (and their samples via split query) so rows can't multiply across tables, each indexed by date
+        // one query per entity plus AsSplitQuery() for the samples prevents Cartesian explosion, each indexed by date.
+        // joining multiple 1:N tables in one SELECT would multiply rows such as HeartRateSamples x HrvSamples and repeat parent columns for every sample instead of stitching them in memory
         var heartByDate = await ToDateIndex(context.DailyHeartRates.AsNoTracking().Include(d => d.Samples).AsSplitQuery(), start, end, cancellationToken);
         var stressByDate = await ToDateIndex(context.DailyStresses.AsNoTracking(), start, end, cancellationToken);
         var sleepByDate = await ToDateIndex(context.DailySleeps.AsNoTracking(), start, end, cancellationToken);

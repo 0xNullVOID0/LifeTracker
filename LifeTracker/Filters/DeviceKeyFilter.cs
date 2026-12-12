@@ -1,6 +1,5 @@
-﻿using System.Security.Cryptography;
-using System.Text;
-using LifeTracker.Configuration;
+﻿using LifeTracker.Configuration;
+using LifeTracker.Infrastructure;
 using Microsoft.Extensions.Options;
 
 namespace LifeTracker.Filters;
@@ -18,23 +17,13 @@ public static class DeviceKeyFilter
         var deviceID = ctx.HttpContext.Request.Headers["X-Device-ID"].ToString();
         var apiKey = ctx.HttpContext.Request.Headers["X-API-Key"].ToString();
 
-        var idOk = FixedEquals(deviceID, opts.DeviceID);
-        var keyOk = FixedEquals(apiKey, opts.APIkey);
+        var idOk = PasswordVerifier.Matches(deviceID, opts.DeviceID);
+        var keyOk = PasswordVerifier.Matches(apiKey, opts.APIkey);
 
         if (!idOk || !keyOk)
             return Results.Json(new { error = "Invalid device credentials" },
                 statusCode: StatusCodes.Status401Unauthorized);
 
         return await next(ctx);
-    }
-
-    // FixedTimeEquals throws if lengths differ
-    private static bool FixedEquals(string left, string right)
-    {
-        var a = Encoding.UTF8.GetBytes(left);
-        var b = Encoding.UTF8.GetBytes(right);
-        if (a.Length != b.Length)
-            return false;
-        return CryptographicOperations.FixedTimeEquals(a, b);
     }
 }
