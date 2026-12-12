@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using LifeTracker.Configuration;
 using LifeTracker.DTOs.Garmin;
 using LifeTracker.Entities;
@@ -217,34 +216,9 @@ public partial class GarminBridgeService(
         if (response.StatusCode is HttpStatusCode.NoContent) // 204 empty
             return default;
 
-        if (!response.IsSuccessStatusCode)
-        {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
-            string? detail = TryReadFastApiDetail(body);
-            string message = "";
-            if (!string.IsNullOrWhiteSpace(detail))
-                message += $"{detail}";
-            throw new HttpRequestException(message);
-        }
+        await BridgeHttpHelper.EnsureSuccessOrNoContentAsync(response, "Garmin", cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken); // deserialize the response's body to type T
-    }
-
-    private static string? TryReadFastApiDetail(string body)
-    {
-        if (string.IsNullOrWhiteSpace(body))
-            return null;
-        try
-        {
-            using var doc = JsonDocument.Parse(body);
-            return doc.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String
-                ? detail.GetString()
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
     // Syncs all Garmin data from the official API via the python GarminConnect bridge and upserts into DB

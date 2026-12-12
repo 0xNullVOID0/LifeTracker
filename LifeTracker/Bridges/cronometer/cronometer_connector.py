@@ -17,8 +17,6 @@ CRONOMETER_DATA_DIR (cookie persistence), OPENROUTER_API_KEY (receipt scan).
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import logging
 import os
 import threading
@@ -26,7 +24,7 @@ import time
 
 import requests
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 
 from api import (
     CronometerClient,
@@ -39,7 +37,7 @@ from receipts.cache import JsonCache
 from receipts.scanner import ReceiptScanError, scan_receipt
 from receipts.matching import HITS_PER_QUERY, MAX_SEARCHES_PER_ITEM, enrich_receipt
 
-from bridges_common import RequestLoggingMiddleware, configure_file_logging
+from bridges_common import RequestLoggingMiddleware, configure_file_logging, make_api_key_dependency
 
 load_dotenv()
 
@@ -141,13 +139,10 @@ def _require_cronometer_credentials() -> None:
 # auth
 # ---------------------------------------------------------------------------
 
-def require_bridge_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
-    if not BRIDGE_API_KEY.strip():
-        raise HTTPException(status_code=500, detail="CRONOMETER_BRIDGE_API_KEY is not configured")
-    a = hashlib.sha256((x_api_key or "").encode("utf-8")).digest()
-    b = hashlib.sha256(BRIDGE_API_KEY.encode("utf-8")).digest()
-    if not hmac.compare_digest(a, b):
-        raise HTTPException(status_code=401, detail="Invalid API key")
+require_bridge_api_key = make_api_key_dependency(
+    BRIDGE_API_KEY,
+    unconfigured_detail="CRONOMETER_BRIDGE_API_KEY is not configured",
+)
 
 
 # ---------------------------------------------------------------------------

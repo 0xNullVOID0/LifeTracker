@@ -1,14 +1,12 @@
-﻿import hashlib
-import hmac
-import logging
+﻿import logging
 import os
 from pathlib import Path
 from dotenv import load_dotenv
 from datetime import date
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from garminconnect import Garmin, GarminConnectAuthenticationError, GarminConnectConnectionError
 
-from bridges_common import RequestLoggingMiddleware, configure_file_logging
+from bridges_common import RequestLoggingMiddleware, configure_file_logging, make_api_key_dependency
 
 load_dotenv()
 
@@ -60,17 +58,7 @@ def resolve_date(date_str: str | None) -> date:
         raise HTTPException(status_code=400, detail=f"No data for future date {target.isoformat()}",)
     return target
 
-# Hash both sides first so the constant-time compare never leaks key length
-def _fixed_equals(left: str, right: str) -> bool:
-    a = hashlib.sha256(left.encode("utf-8")).digest()
-    b = hashlib.sha256(right.encode("utf-8")).digest()
-    return hmac.compare_digest(a, b)
-
-def require_bridge_api_key(x_api_key = Header(default=None, alias="X-API-Key")):
-    if not BRIDGE_API_KEY.strip():
-        raise HTTPException(status_code=500, detail="Bridge API key is not configured")
-    if not _fixed_equals(x_api_key or "", BRIDGE_API_KEY):
-        raise HTTPException(status_code=401, detail="Invalid API key")
+require_bridge_api_key = make_api_key_dependency(BRIDGE_API_KEY)
  
 
 @app.get("/garmin/stress")
