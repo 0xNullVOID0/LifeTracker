@@ -251,10 +251,7 @@ public partial class GarminBridgeService(
     {
         DailyHeartRate? heart = await SyncHeartRateByDay(date, cancellationToken);
         DailyStress? stress = await SyncStressLevelByDay(date, cancellationToken);
-        DailySleep? sleep = await SyncSleepByDay(date, cancellationToken);
-
-        // HRV arrives in the sleep payload, read it back so the returned day reflects what was stored
-        DailyHRV? hrv = await GetHrvByDay(date);
+        var (sleep, hrv) = await SyncSleepAndHrvByDay(date, cancellationToken);
 
         if (heart is null && stress is null && sleep is null && hrv is null)
             return null;
@@ -283,17 +280,28 @@ public partial class GarminBridgeService(
 
     public async Task<DailySleep?> SyncSleepByDay(DateOnly date, CancellationToken cancellationToken = default)
     {
+        var (sleep, _) = await SyncSleepAndHrvByDay(date, cancellationToken);
+        return sleep;
+    }
+
+    // Fetch sleep DTO from bridge, map sleep + HRV entities then save and return both
+    // HRV is only exposed through the sleep payload, so it's saved alongside sleep without a second DB read
+    private async Task<(DailySleep? Sleep, DailyHRV? Hrv)> SyncSleepAndHrvByDay(DateOnly date, CancellationToken cancellationToken)
+    {
         var sleepDTO = await FetchFromBridgeAsync<SleepResponseDTO>("sleep", date, cancellationToken);
-        if (sleepDTO is null) return null;
+        if (sleepDTO is null) return (null, null);
 
         DailySleep dailySleep = MapToEntity(sleepDTO);
         await SaveDailySleep(dailySleep, cancellationToken);
 
-        // HRV is only exposed through the sleep payload, save it when Garmin included any
+        DailyHRV? hrv = null;
         if (sleepDTO.HrvData is { Count: > 0 } || sleepDTO.AvgOvernightHrv is not null)
-            await SaveDailyHrv(MapToHrv(sleepDTO), cancellationToken);
+        {
+            hrv = MapToHrv(sleepDTO);
+            await SaveDailyHrv(hrv, cancellationToken);
+        }
 
-        return dailySleep;
+        return (dailySleep, hrv);
     }
 
     #endregion
