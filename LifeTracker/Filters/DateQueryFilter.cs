@@ -32,4 +32,23 @@ public static class DateQueryFilter
 
         return await next(ctx);
     }
+
+    // Unlike open ended endpoints like ActivityWatch/Buienradar), high-frequency tables like RoomClimate (15s readings)
+    // default omitted start/end bounds to a single local day instead of aggregating the entire table.
+    public static (DateTimeOffset From, DateTimeOffset To) ResolveDayBoundedRange(DateTimeOffset? start, DateTimeOffset? end, AppClock clock)
+    {
+        if (!start.HasValue && !end.HasValue)
+        {
+            var today = clock.Today();
+            return (clock.StartOfLocalDay(today), clock.StartOfLocalDay(today.AddDays(1)));
+        }
+
+        if (start.HasValue && !end.HasValue)
+            return (start.Value.ToUniversalTime(), clock.StartOfLocalDay(clock.ToLocalDate(start.Value).AddDays(1)));
+
+        if (!start.HasValue && end.HasValue)
+            return (clock.StartOfLocalDay(clock.ToLocalDate(end.Value)), end.Value.ToUniversalTime());
+
+        return (start!.Value.ToUniversalTime(), end!.Value.ToUniversalTime());
+    }
 }

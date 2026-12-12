@@ -33,19 +33,32 @@ public sealed class DateQueryMiddleware
             }
         }
 
-        // Currently for the range query of ActivityWatch but others will need it soon as well
+        // Validate optional start/end range parameters and reject inverted ranges before hitting endpoint handlers
+        DateTimeOffset? parsedStart = null;
+        DateTimeOffset? parsedEnd = null;
+
         foreach (var paramName in new[] { "start", "end" })
         {
             if (context.Request.Query.TryGetValue(paramName, out var rawTimestamp))
             {
                 var text = rawTimestamp.ToString();
-                if (string.IsNullOrWhiteSpace(text) || !DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                if (string.IsNullOrWhiteSpace(text) || !DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
                 {
                     context.Response.StatusCode = StatusCodes.Status400BadRequest;
                     await context.Response.WriteAsJsonAsync(new { error = $"Invalid '{paramName}' format. Expected ISO-8601 (e.g., 2026-09-03T13:00:00Z)." });
                     return;
                 }
+
+                if (paramName == "start") parsedStart = parsed;
+                else parsedEnd = parsed;
             }
+        }
+
+        if (parsedStart.HasValue && parsedEnd.HasValue && parsedStart.Value > parsedEnd.Value)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsJsonAsync(new { error = "start must be before or equal to end." });
+            return;
         }
 
         await _next(context);

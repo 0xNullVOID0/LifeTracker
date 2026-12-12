@@ -22,16 +22,12 @@ public class ActivityWatchService
         _logger = logger;
     }
 
-    public async Task<List<ActivityEvent>?> GetEvents() =>
-        await _context.ActivityWatchEvents.AsNoTracking().ToListAsync();
-
-
-    // Query from start to optional end timestamp
-    public async Task<List<ActivityEvent>?> GetEvents(DateTimeOffset start, DateTimeOffset? end = null)
+    public async Task<List<ActivityEvent>?> GetEvents(DateTimeOffset? start = null, DateTimeOffset? end = null)
     {
-        var query = _context.ActivityWatchEvents.AsNoTracking().Where(e => e.Timestamp >= start);
+        var query = _context.ActivityWatchEvents.AsNoTracking();
 
-        // only query range with end if end timestamp passed
+        if (start.HasValue)
+            query = query.Where(e => e.Timestamp >= start.Value);
         if (end.HasValue)
             query = query.Where(e => e.Timestamp <= end.Value);
 

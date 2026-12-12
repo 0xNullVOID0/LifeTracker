@@ -1,5 +1,6 @@
 using LifeTracker.DTOs.Buienradar;
 using LifeTracker.Entities.Buienradar;
+using LifeTracker.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace LifeTracker.Services;
@@ -8,15 +9,27 @@ public class BuienradarService
 {
     private readonly AppDbContext _context;
     private readonly HttpClient _httpClient;
+    private readonly AppClock _clock;
 
-    public BuienradarService(HttpClient httpclient, AppDbContext context)
+    public BuienradarService(HttpClient httpclient, AppDbContext context, AppClock clock)
     {
         _httpClient = httpclient;
         _context = context;
+        _clock = clock;
     }
 
-    public async Task<List<BuienradarStationMeasurement>> GetAll() =>
-        await _context.BuienradarStationMeasurements.AsNoTracking().ToListAsync();
+    public async Task<List<BuienradarStationMeasurement>> GetAll(DateTimeOffset? start = null, DateTimeOffset? end = null)
+    {
+        var query = _context.BuienradarStationMeasurements.AsNoTracking();
+
+        if (start.HasValue)
+            query = query.Where(m => m.Timestamp >= start.Value);
+            
+        if (end.HasValue)
+            query = query.Where(m => m.Timestamp <= end.Value);
+
+        return await query.OrderBy(m => m.Timestamp).ToListAsync();
+    }
 
     // TODO add station id/name as parameter
     public async Task<BuienradarStationMeasurement?> SyncStationMeasurement()
@@ -35,11 +48,8 @@ public class BuienradarService
 
     public async Task SaveMeasurement(BuienradarStationMeasurement measurement)
     {
-        // Convert timestamp to UTC for saving to DB and checking for existing record
-        var timeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
-        DateTime rawDateTime = measurement.Timestamp.DateTime;
-        DateTime unspecified = DateTime.SpecifyKind(rawDateTime, DateTimeKind.Unspecified);
-        measurement.Timestamp = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(unspecified, timeZone));
+        // Convert local feed timestamp to UTC for saving to DB and checking for existing record
+        measurement.Timestamp = _clock.LocalToUtc(measurement.Timestamp.DateTime);
 
         // Check if record with composite PK already exists or not before trying to save
         var existing =

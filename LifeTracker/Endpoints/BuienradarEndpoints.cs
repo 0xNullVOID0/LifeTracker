@@ -9,14 +9,16 @@ public static class BuienradarEndpoints
 {
     public static IEndpointRouteBuilder MapBuienradarEndpoints(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/buienradar", async (BuienradarService service) =>
+        routes.MapGet("/buienradar", async (DateTimeOffset? start, DateTimeOffset? end, BuienradarService service) =>
             {
-                var data = await service.GetAll();
+                var data = await service.GetAll(start, end);
                 return OkOrNoContent(data);
             }).WithName("GetAllBuienradar").WithTags("Buienradar")
-            .WithSummary("Get all Buienradar station measurements from DB")
+            .WithSummary("Get Buienradar station measurements from DB")
+            .WithDescription("Returns stored Buienradar station measurements, optionally filtered by inclusive start/end timestamps.")
             .Produces<List<BuienradarStationMeasurement>>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
 
         routes.MapPost("/buienradar", async (BuienradarService service) =>
             {

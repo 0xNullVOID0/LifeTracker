@@ -16,31 +16,10 @@ public static class RoomClimateEndpoints
 
         group.MapGet("/", async (DateTimeOffset? start, DateTimeOffset? end, ESP32Service service, AppClock clock) =>
             {
-                DateTimeOffset from;
-                DateTimeOffset to;
-
-                // TODO move to date/range filter for global use
                 if (!start.HasValue && !end.HasValue)
                     return OkOrNoContent(await service.GetByDay(clock.Today()));
-                else if (start.HasValue && !end.HasValue)
-                {
-                    from = start.Value.ToUniversalTime();
-                    to = clock.StartOfLocalDay(clock.ToLocalDate(start.Value).AddDays(1));
-                }
-                else if (!start.HasValue && end.HasValue)
-                {
-                    from = clock.StartOfLocalDay(clock.ToLocalDate(end.Value));
-                    to = end.Value.ToUniversalTime();
-                }
-                else
-                {
-                    from = start.Value.ToUniversalTime();
-                    to = end.Value.ToUniversalTime();
-                }
 
-                if (from > to)
-                    return Results.BadRequest(new { error = "start must be before or equal to end." });
-
+                var (from, to) = DateQueryFilter.ResolveDayBoundedRange(start, end, clock);
                 return OkOrNoContent(await service.GetRange(from, to));
             }).WithName("GetRoomClimate")
             .WithSummary("Get room climate measurements")

@@ -10,23 +10,15 @@ public static class ActivityWatchEndpoints
     {
         var group = routes.MapGroup("/activity-watch").WithTags("ActivityWatch").AddEndpointFilter(DisableInDemo);
 
-        // Fetch events from own DB with optional start and or end range by timestamp
+        // Fetch events from own DB with optional start and/or end range by timestamp
         group.MapGet("/", async (DateTimeOffset? start, DateTimeOffset? end, ActivityWatchService service) =>
-        {
-            var data = start.HasValue ? await service.GetEvents(start.Value, end) : await service.GetEvents();
+            OkOrNoContent(await service.GetEvents(start, end)))
+            .WithName("GetActivityWatchEvents");
 
-            // TODO move to global datequeryfilter, its own daterange filter or the middleware
-             if (start > end)
-                    return Results.BadRequest(new { error = "start must be before or equal to end." });
-
-            return OkOrNoContent(data);
-        }).WithName("GetActivityWatchEvents");
-
-        // Optional date parameter expects YYYY-MM-dd format(defaults to today)
-        group.MapPost("/sync/all", async (DateOnly? date, ActivityWatchService service) =>
+        group.MapPost("/sync/all", async (ActivityWatchService service) =>
             await service.SyncBucketEvents() is { } data ? Results.Ok(data) : Results.NotFound()).WithName("SyncAllActivityWatchEvents");
 
-        group.MapPost("/sync/new", async (DateOnly? date, ActivityWatchService service) =>
+        group.MapPost("/sync/new", async (ActivityWatchService service) =>
             await service.SyncNewBucketEvents() is { } data ? Results.Ok(data) : Results.NotFound()).WithName("SyncNewActivityWatchEvents");
 
         return routes;

@@ -1,6 +1,9 @@
 ﻿using LifeTracker;
+using LifeTracker.Configuration;
+using LifeTracker.Infrastructure;
 using LifeTracker.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using LifeTracker.Entities.Buienradar;
 
 namespace LifeTracker.Tests.Buienradar;
@@ -21,7 +24,8 @@ public class BuienradarLiveTests
             BaseAddress = new Uri("https://data.buienradar.nl/2.0/feed/json"),
             Timeout = TimeSpan.FromSeconds(20)
         };
-        return new BuienradarService(http, db);
+        var clock = new AppClock(TimeProvider.System, Options.Create(new TimeOptions()));
+        return new BuienradarService(http, db, clock);
     }
 
     [Fact]

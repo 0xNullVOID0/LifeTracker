@@ -30,4 +30,10 @@ public sealed class AppClock
         var localMidnight = DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localMidnight, _zone), TimeSpan.Zero);
     }
+
+    public DateTimeOffset LocalToUtc(DateTime raw)
+    {
+        var unspecified = DateTime.SpecifyKind(raw, DateTimeKind.Unspecified);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(unspecified, _zone), TimeSpan.Zero);
+    }
 }
