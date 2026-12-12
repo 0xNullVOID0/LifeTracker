@@ -74,6 +74,8 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<DailySleep>().HasKey(d => d.Date);
         modelBuilder.Entity<DailyHRV>().HasKey(d => d.Date);
 
+        // Convert HRV status enum numbers to their text so DB contains "Balanced/Unbalanced" instead of 0/1 and such
+        modelBuilder.Entity<DailyHRV>().Property(d => d.Status).HasConversion<string>();
 
         modelBuilder.Entity<HeartRateSample>(e =>
         {

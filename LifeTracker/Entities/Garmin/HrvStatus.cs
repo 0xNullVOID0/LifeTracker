@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace LifeTracker.Entities.Garmin;
 
-// Garmin's documented overnight HRV statuses
+// Garmin's documented overnight HRV status's
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum HrvStatus
 {

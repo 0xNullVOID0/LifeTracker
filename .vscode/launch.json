@@ -10,6 +10,10 @@
       "args": [],
       "cwd": "${workspaceFolder}/LifeTracker",
       "stopAtEntry": false,
+      "logging": {
+        "moduleLoad": false,
+        "engineLogging": false
+      },
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
