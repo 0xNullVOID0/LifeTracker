@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -49,11 +51,12 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
 
+        var sw = Stopwatch.StartNew();
         using var response = await httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogWarning("OpenRouter returned {StatusCode}: {Body}", (int)response.StatusCode, body);
+            logger.LogWarning("OpenRouter returned {StatusCode} in {ElapsedMs}ms: {Body}", (int)response.StatusCode, sw.ElapsedMilliseconds, body);
             throw new HttpRequestException(
                 $"OpenRouter returned {(int)response.StatusCode}: {response.ReasonPhrase}",
                 null,
@@ -62,13 +65,22 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
 
         var completion = await response.Content.ReadFromJsonAsync<OpenRouterResponse>(cancellationToken)
                          ?? throw new HttpRequestException("OpenRouter returned an empty response body.");
+        sw.Stop();
 
         var choice = completion.Choices.FirstOrDefault();
+        var finishReason = choice?.FinishReason ?? "unknown";
         var answer = choice?.Message?.Content?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(answer))
-            throw new HttpRequestException($"OpenRouter returned no text (finish_reason={choice?.FinishReason ?? "unknown"}).");
+        var usage = completion.Usage;
+        var reasoningTokens = usage?.CompletionTokensDetails?.ReasoningTokens ?? 0;
 
-        var validDates = context.Days.Select(d => d.Date.ToString("yyyy-MM-dd")).ToHashSet(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(answer))
+        {
+            logger.LogWarning("[Assistant] Empty response from {Model} (finish_reason={FinishReason}, tokens={PromptTokens}/{CompletionTokens}, reasoning={ReasoningTokens}) in {ElapsedMs}ms for question={Question}",
+                _options.Model, finishReason, usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds, question.Trim());
+            throw new HttpRequestException($"OpenRouter returned no text (finish_reason={finishReason}).");
+        }
+
+        var validDates = context.Days.Select(d => d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
         var citations = DateRegex()
             .Matches(answer)
             .Select(m => m.Value)
@@ -76,6 +88,13 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
             .Distinct(StringComparer.Ordinal)
             .OrderBy(d => d, StringComparer.Ordinal)
             .ToList();
+
+        logger.LogInformation("[Assistant] model={Model} range={Start:yyyy-MM-dd}..{End:yyyy-MM-dd} days={Days} finish={FinishReason} tokens={PromptTokens}/{CompletionTokens} reasoning={ReasoningTokens} ms={ElapsedMs} citations=[{Citations}] question={Question} answer={Answer}",
+            _options.Model, context.Start, context.End, context.Days.Count, finishReason,
+            usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds,
+            string.Join(",", citations), question.Trim(), answer);
+            
+        logger.LogDebug("[Assistant] Prompt context sent to OpenRouter:\n{PromptContext}", userPrompt);
 
         return new AssistantAnswerResult(answer, citations);
     }
@@ -133,6 +152,19 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
     private sealed class OpenRouterResponse
     {
         [JsonPropertyName("choices")] public List<OpenRouterChoice> Choices { get; init; } = [];
+        [JsonPropertyName("usage")] public OpenRouterUsage? Usage { get; init; }
+    }
+
+    private sealed class OpenRouterUsage
+    {
+        [JsonPropertyName("prompt_tokens")] public int PromptTokens { get; init; }
+        [JsonPropertyName("completion_tokens")] public int CompletionTokens { get; init; }
+        [JsonPropertyName("completion_tokens_details")] public OpenRouterCompletionDetails? CompletionTokensDetails { get; init; }
+    }
+
+    private sealed class OpenRouterCompletionDetails
+    {
+        [JsonPropertyName("reasoning_tokens")] public int ReasoningTokens { get; init; }
     }
 
     private sealed class OpenRouterChoice
