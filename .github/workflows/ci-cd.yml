@@ -71,6 +71,30 @@ jobs:
           ~/.dotnet/tools/dotnet-ef migrations has-pending-model-changes \
             --project LifeTracker/LifeTracker.csproj --startup-project LifeTracker/LifeTracker.csproj
 
+  bridge-tests:
+    name: Python bridge tests (${{ matrix.bridge }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        bridge: [garmin, cronometer]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: LifeTracker/Bridges/${{ matrix.bridge }}/uv.lock
+
+      - name: Run pytest
+        working-directory: LifeTracker/Bridges/${{ matrix.bridge }}
+        run: |
+          uv sync --locked --python 3.12 --group dev
+          uv run --no-sync pytest -q
+
   docker-build:
     name: Build API image (no push)
     runs-on: ubuntu-latest
@@ -94,7 +118,7 @@ jobs:
 
   release-image:
     name: Build and push release image
-    needs: [dotnet-ci, docker-build]
+    needs: [dotnet-ci, bridge-tests, docker-build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 35

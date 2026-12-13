@@ -7,7 +7,8 @@ services:
       POSTGRES_PASSWORD: mysecretpassword
       POSTGRES_DB: lifetracker
     ports:
-      - "5432:5432"
+      # bind the port to loopback only so only processes on server / this pc can reach it, not exposed to the network
+      - "127.0.0.1:5432:5432"
     volumes:
       - lifetracker_pgdata:/var/lib/postgresql
     healthcheck:
