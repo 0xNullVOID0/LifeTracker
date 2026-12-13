@@ -3,6 +3,7 @@ using LifeTracker.Endpoints;
 using LifeTracker.Infrastructure;
 using LifeTracker.Middleware;
 using LifeTracker.Services;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -69,6 +70,7 @@ public static class WebApplicationExtensions
         api.MapAssistantEndpoints();
 
         app.MapHealthChecks("/health").AllowAnonymous();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 
         if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
         {

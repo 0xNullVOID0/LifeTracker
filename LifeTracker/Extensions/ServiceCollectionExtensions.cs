@@ -128,7 +128,7 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddProblemDetails();
-        services.AddHealthChecks();
+        services.AddHealthChecks().AddCheck<DbHealthCheck>("database");
 
         services.AddHttpClient<BuienradarService>(client =>
             client.BaseAddress = configuration.GetRequiredUri("APIs:Buienradar"));
