@@ -18,6 +18,7 @@ namespace LifeTracker.Extensions;
 public static class ServiceCollectionExtensions
 {
     public const string AuthTokenPolicy = "auth-token";
+    public const string AssistantPolicy = "assistant-ask";
 
     public static IServiceCollection AddLifeTrackerAuth(this IServiceCollection services, IConfiguration configuration)
     {
@@ -86,6 +87,15 @@ public static class ServiceCollectionExtensions
                     Window = authTokenWindow,
                     QueueLimit = 0
                 }));
+
+            options.AddPolicy(AssistantPolicy, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(httpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
         });
 
         return services;
@@ -109,6 +119,7 @@ public static class ServiceCollectionExtensions
                     new() { Name = "Cronometer" },
                     new() { Name = "Buienradar" },
                     new() { Name = "ActivityWatch" },
+                    new() { Name = "Assistant" },
                     new() { Name = "Auth" }
                 }.ToHashSet();
 

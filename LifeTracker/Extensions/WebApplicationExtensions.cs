@@ -66,6 +66,7 @@ public static class WebApplicationExtensions
         api.MapRoomClimateEndpoints();
         api.MapCronometerEndpoints();
         api.MapEnvEndpoints();
+        api.MapAssistantEndpoints();
 
         app.MapHealthChecks("/health").AllowAnonymous();
 
