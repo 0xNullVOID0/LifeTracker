@@ -47,10 +47,9 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
     {
         var today = clock.Today();
         var hybrid = productionClimate.Enabled;
-        var cachedPast = hybrid ? new Dictionary<DateOnly, DailySummary>() : await context.DailySummaries
-            .AsNoTracking()
+        var cachedPast = hybrid ? new HashSet<DateOnly>() : (await context.DailySummaries
             .Where(s => s.Date >= start && s.Date <= end && s.Date < today)
-            .ToDictionaryAsync(s => s.Date, cancellationToken);
+            .Select(s => s.Date).ToListAsync(cancellationToken)).ToHashSet();
 
         var hearts = await context.DailyHeartRates.AsNoTracking()
             .Where(x => x.Date >= start && x.Date <= end)
@@ -86,16 +85,10 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
             if (!hasAny)
                 continue;
 
-            if (d < today && cachedPast.TryGetValue(d, out var cached))
-            {
-                entries.Add(new DailySummaryEntry(d, cached.Content));
-                continue;
-            }
-
             var content = FormatDaySummary(d, hr, stress, sleep, hrv, climate, weather);
             entries.Add(new DailySummaryEntry(d, content));
 
-            if (!hybrid && d < today)
+            if (!hybrid && d < today && !cachedPast.Contains(d))
             {
                 toPersist.Add(new DailySummary
                 {
@@ -160,15 +153,14 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
         var hasRain = group.Any(x => x.RainFallLast24Hour.HasValue);
         var maxWind = group.Where(x => x.Windspeed.HasValue).Select(x => (double)x.Windspeed!.Value).DefaultIfEmpty().Max();
         var hasWind = group.Any(x => x.Windspeed.HasValue);
-        var desc = group.Select(x => x.WeatherDescription)
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .GroupBy(s => s!)
-            .OrderByDescending(g => g.Count())
-            .Select(g => g.Key)
-            .FirstOrDefault();
-
         return new WeatherDayStats(temps.Min(), temps.Average(), temps.Max(), hums.Average(),
-            hasRain ? maxRain24 : null, hasWind ? maxWind : null, desc);
+            hasRain ? maxRain24 : null, hasWind ? maxWind : null, MostCommon(group.Select(x => x.WeatherDescription)),
+            group.Max(x => x.RainFallLastHour), group.Max(x => x.Precipitation), group.Max(x => x.SunPower),
+            group.Average(x => x.AirPressure), MostCommon(group.Select(x => x.WindDirection)));
+
+        static string? MostCommon(IEnumerable<string?> values) => values.Where(s => !string.IsNullOrWhiteSpace(s))
+            .GroupBy(s => s).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => g.Key).FirstOrDefault();
     }
 
     internal static string FormatDaySummary(DateOnly date, DailyHeartRate? hr, DailyStress? stress,
@@ -238,7 +230,12 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
                 string.Create(CultureInfo.InvariantCulture, $"humidity avg {weather.AvgHumidity:F0}%")
             };
             if (weather.MaxRain24h.HasValue) wParts.Add(string.Create(CultureInfo.InvariantCulture, $"rain24h max {weather.MaxRain24h.Value:F1} mm"));
+            if (weather.MaxRain1h.HasValue) wParts.Add(string.Create(CultureInfo.InvariantCulture, $"rain1h max {weather.MaxRain1h.Value:F1} mm"));
+            if (weather.MaxPrecipitation.HasValue) wParts.Add(string.Create(CultureInfo.InvariantCulture, $"precipitation rate max {weather.MaxPrecipitation.Value:F1} mm/h"));
             if (weather.MaxWind.HasValue) wParts.Add(string.Create(CultureInfo.InvariantCulture, $"wind max {weather.MaxWind.Value:F1} m/s"));
+            if (weather.WindDirection is not null) wParts.Add($"most reported wind direction {weather.WindDirection}");
+            if (weather.AvgAirPressure.HasValue) wParts.Add(string.Create(CultureInfo.InvariantCulture, $"air pressure avg {weather.AvgAirPressure.Value:F1} hPa"));
+            if (weather.MaxSunPower.HasValue) wParts.Add(string.Create(CultureInfo.InvariantCulture, $"solar irradiance max {weather.MaxSunPower.Value:F0} W/m^2"));
             if (!string.IsNullOrWhiteSpace(weather.Description)) wParts.Add(weather.Description);
             parts.Add($"Outdoor({string.Join(", ", wParts)})");
         }
@@ -253,6 +250,8 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
     {
         var sb = new StringBuilder();
         sb.AppendLine(CultureInfo.InvariantCulture, $"Range Rollup ({start:yyyy-MM-dd} to {end:yyyy-MM-dd}):");
+        var overlap = climates.Keys.Count(weathers.ContainsKey);
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Climate coverage: indoor RoomClimate {climates.Count} days, outdoor Buienradar {weathers.Count} days, both {overlap} days.");
 
         var sleepSecs = sleeps.Where(kv => kv.Value.SleepTimeSeconds.HasValue)
             .Select(kv => (kv.Key, Val: kv.Value.SleepTimeSeconds!.Value)).ToList();
@@ -321,5 +320,6 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
         double AvgTemp, double MaxTemp, double AvgHumidity);
 
     internal sealed record WeatherDayStats(double MinTemp, double AvgTemp, double MaxTemp, 
-    double AvgHumidity, double? MaxRain24h, double? MaxWind, string? Description);
+        double AvgHumidity, double? MaxRain24h, double? MaxWind, string? Description, double? MaxRain1h = null,
+        double? MaxPrecipitation = null, double? MaxSunPower = null, double? AvgAirPressure = null, string? WindDirection = null);
 }

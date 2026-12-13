@@ -28,6 +28,7 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
            Use a key for each date cited in the answer and include only sections that support the claim on that date.
            Allowed section IDs: sleep (including sleep stages and HRV), heartrate, stress, climate (indoor), weather (outdoor).
            Use {} when there are no citations. Budget space for this line, and never put it in a code block.
+        7. For indoor/outdoor comparisons, use dates with both RoomClimate and Outdoor summaries. Use the climate coverage counts for the requested range. Rain maxima are rolling readings, not calendar-day totals.
         """;
 
     public async Task<AssistantAnswerResult> AskAsync(string question, DailySummaryContext context, CancellationToken cancellationToken = default)
