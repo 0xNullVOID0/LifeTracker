@@ -61,6 +61,30 @@ namespace LifeTracker.Migrations
                     b.ToTable("ActivityWatchEvents");
                 });
 
+            modelBuilder.Entity("LifeTracker.Entities.Assistant.DailySummary", b =>
+                {
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Date");
+
+                    b.ToTable("DailySummaries");
+                });
+
             modelBuilder.Entity("LifeTracker.Entities.Buienradar.BuienradarStationMeasurement", b =>
                 {
                     b.Property<int>("StationID")
@@ -189,6 +213,28 @@ namespace LifeTracker.Migrations
                     b.ToTable("RoomClimateMeasurements");
                 });
 
+            modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHRV", b =>
+                {
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<double?>("AvgOvernightHrv")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Date");
+
+                    b.ToTable("DailyHRVs");
+                });
+
             modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHeartRate", b =>
                 {
                     b.Property<DateOnly>("Date")
@@ -212,28 +258,6 @@ namespace LifeTracker.Migrations
                     b.HasKey("Date");
 
                     b.ToTable("DailyHeartRates");
-                });
-
-            modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHRV", b =>
-                {
-                    b.Property<DateOnly>("Date")
-                        .HasColumnType("date");
-
-                    b.Property<double?>("AvgOvernightHrv")
-                        .HasColumnType("double precision");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Status")
-                        .HasColumnType("text");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Date");
-
-                    b.ToTable("DailyHRVs");
                 });
 
             modelBuilder.Entity("LifeTracker.Entities.Garmin.DailySleep", b =>
@@ -376,12 +400,12 @@ namespace LifeTracker.Migrations
                     b.Navigation("DailyHRV");
                 });
 
-            modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHeartRate", b =>
+            modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHRV", b =>
                 {
                     b.Navigation("Samples");
                 });
 
-            modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHRV", b =>
+            modelBuilder.Entity("LifeTracker.Entities.Garmin.DailyHeartRate", b =>
                 {
                     b.Navigation("Samples");
                 });
