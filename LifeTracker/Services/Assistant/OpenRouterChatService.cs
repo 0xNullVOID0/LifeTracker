@@ -1,0 +1,148 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using LifeTracker.Configuration;
+using Microsoft.Extensions.Options;
+
+namespace LifeTracker.Services.Assistant;
+
+public sealed partial class OpenRouterChatService(HttpClient httpClient, IOptions<OpenRouterOptions> options, ILogger<OpenRouterChatService> logger)
+{
+    private const int MaxTokens = 600;
+    private readonly OpenRouterOptions _options = options.Value;
+
+    private const string SystemPrompt = """
+        You are LifeTracker Assistant, answering questions strictly from the provided personal telemetry context.
+        Rules:
+        1. Use ONLY the Range Rollup and Daily Summaries provided in the user message.
+        2. Cite specific dates in YYYY-MM-DD format whenever referencing days or extremes.
+        3. Treat fields marked "(missing)" or absent dates as unavailable—never invent numbers, never assume 0, and never interpolate across missing days.
+        4. If the question asks about data not present in this Phase 1 context (such as ActivityWatch app/window usage, Cronometer food/calorie logs, VO2 max, or Garmin device/watch model), explicitly state that this data is not available.
+        5. Be concise, direct, and accurate.
+        """;
+
+    public async Task<AssistantAnswerResult> AskAsync(string question, DailySummaryContext context, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+            throw new InvalidOperationException("OpenRouter API key is not configured.");
+
+        var userPrompt = BuildUserPrompt(question, context);
+
+        var payload = new OpenRouterRequest
+        {
+            Model = _options.Model,
+            MaxTokens = MaxTokens,
+            Reasoning = new OpenRouterReasoning { Enabled = false },
+            Provider = new OpenRouterProvider { DataCollection = "deny", Zdr = true },
+            Messages =
+            [
+                new OpenRouterMessage("system", SystemPrompt),
+                new OpenRouterMessage("user", userPrompt)
+            ]
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
+        {
+            Content = JsonContent.Create(payload)
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
+
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            logger.LogWarning("OpenRouter returned {StatusCode}: {Body}", (int)response.StatusCode, body);
+            throw new HttpRequestException(
+                $"OpenRouter returned {(int)response.StatusCode}: {response.ReasonPhrase}",
+                null,
+                response.StatusCode);
+        }
+
+        var completion = await response.Content.ReadFromJsonAsync<OpenRouterResponse>(cancellationToken)
+                         ?? throw new HttpRequestException("OpenRouter returned an empty response body.");
+
+        var choice = completion.Choices.FirstOrDefault();
+        var answer = choice?.Message?.Content?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(answer))
+            throw new HttpRequestException($"OpenRouter returned no text (finish_reason={choice?.FinishReason ?? "unknown"}).");
+
+        var validDates = context.Days.Select(d => d.Date.ToString("yyyy-MM-dd")).ToHashSet(StringComparer.Ordinal);
+        var citations = DateRegex()
+            .Matches(answer)
+            .Select(m => m.Value)
+            .Where(validDates.Contains)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(d => d, StringComparer.Ordinal)
+            .ToList();
+
+        return new AssistantAnswerResult(answer, citations);
+    }
+
+    private static string BuildUserPrompt(string question, DailySummaryContext context)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(context.RangeRollup);
+        sb.AppendLine();
+        sb.AppendLine("Daily Summaries:");
+        if (context.Days.Count == 0)
+        {
+            sb.AppendLine("(No telemetry rows exist in this date range.)");
+        }
+        else
+        {
+            foreach (var day in context.Days)
+                sb.AppendLine(day.Content);
+        }
+
+        sb.AppendLine();
+        sb.Append("Question: ").Append(question.Trim());
+        return sb.ToString();
+    }
+
+    [GeneratedRegex(@"\b\d{4}-\d{2}-\d{2}\b")]
+    private static partial Regex DateRegex();
+
+    public sealed record AssistantAnswerResult(string Answer, IReadOnlyList<string> Citations);
+
+    private sealed class OpenRouterRequest
+    {
+        [JsonPropertyName("model")] public required string Model { get; init; }
+        [JsonPropertyName("max_tokens")] public required int MaxTokens { get; init; }
+        [JsonPropertyName("reasoning")] public required OpenRouterReasoning Reasoning { get; init; }
+        [JsonPropertyName("provider")] public required OpenRouterProvider Provider { get; init; }
+        [JsonPropertyName("messages")] public required List<OpenRouterMessage> Messages { get; init; }
+    }
+
+    private sealed class OpenRouterReasoning
+    {
+        [JsonPropertyName("enabled")] public required bool Enabled { get; init; }
+    }
+
+    private sealed class OpenRouterProvider
+    {
+        [JsonPropertyName("data_collection")] public required string DataCollection { get; init; }
+        [JsonPropertyName("zdr")] public required bool Zdr { get; init; }
+    }
+
+    private sealed record OpenRouterMessage(
+        [property: JsonPropertyName("role")] string Role,
+        [property: JsonPropertyName("content")] string Content);
+
+    private sealed class OpenRouterResponse
+    {
+        [JsonPropertyName("choices")] public List<OpenRouterChoice> Choices { get; init; } = [];
+    }
+
+    private sealed class OpenRouterChoice
+    {
+        [JsonPropertyName("finish_reason")] public string? FinishReason { get; init; }
+        [JsonPropertyName("message")] public OpenRouterChoiceMessage? Message { get; init; }
+    }
+
+    private sealed class OpenRouterChoiceMessage
+    {
+        [JsonPropertyName("content")] public string? Content { get; init; }
+    }
+}

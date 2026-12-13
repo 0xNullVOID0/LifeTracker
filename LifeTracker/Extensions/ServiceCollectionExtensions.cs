@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using LifeTracker.Configuration;
 using LifeTracker.Infrastructure;
 using LifeTracker.Services;
+using LifeTracker.Services.Assistant;
 using LifeTracker.Services.Background;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -163,6 +164,13 @@ public static class ServiceCollectionExtensions
                 if (string.IsNullOrWhiteSpace(opts.ApiKey))
                     opts.ApiKey = configuration["OPENROUTER_API_KEY"] ?? "";
             });
+
+        services.AddScoped<DailySummaryService>();
+        services.AddHttpClient<OpenRouterChatService>(client =>
+        {
+            client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
         services.AddHttpClient<CronometerBridgeService>(client =>
         {
             client.BaseAddress = configuration.GetRequiredUri("APIs:Cronometer");
