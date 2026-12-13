@@ -9,6 +9,8 @@ using LifeTracker.Entities.Buienradar;
 namespace LifeTracker.Tests.Buienradar;
 
 // Test BuienradarService with live data from Buienradar's API and check if the data is saved correctly in the in memory DB.
+// Hits the real Buienradar endpoint, so it is tagged Integration and excluded from the CI job 
+[Trait("Category", "Integration")]
 public class BuienradarLiveTests
 {
     static AppDbContext CreateDb()

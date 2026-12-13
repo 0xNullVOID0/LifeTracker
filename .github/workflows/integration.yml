@@ -1,0 +1,54 @@
+name: Integration (live)
+
+# Live-network tests (Buienradar feed) are non-deterministic by nature, so they
+# live here instead of the PR gate. Runs nightly and on demand.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-live
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  live-integration:
+    name: Live integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore LifeTracker.slnx
+
+      - name: Build
+        run: dotnet build LifeTracker.slnx --no-restore --configuration Release
+
+      - name: Test (integration)
+        run: >
+          dotnet test LifeTracker.slnx
+          --no-build --configuration Release --verbosity normal
+          --filter "Category=Integration"
