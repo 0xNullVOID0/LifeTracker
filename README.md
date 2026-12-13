@@ -268,13 +268,10 @@ Compose Demo values are placeholders. Do not reuse them on a public host.
 
 ## Acknowledgements & Slight Roadmap
 
-**Very specific personal platform, not a product. Unofficial Garmin API, personal hardware(ESP32, Garmin smartwatch), rate limits if you hammer sync and other 3rd party software like ActivityWatch required to make actual and full use of the application/platform**
+**Very specific personal platform, not a product. Unofficial Garmin & Cronometer API, personal hardware(ESP32, Garmin smartwatch), rate limits if you hammer sync and other 3rd party software like ActivityWatch required to make actual and full use of the application/platform**
 
 - Local Compose is HTTP. Azure App Service is HTTPS.
 
-- Timezones aren't properly aligned in every spot yet, need to do a proper overhaul and check for every component there.(WIP)
+- Timezones might not be properly aligned in every spot yet
 
 Currently the state of the application has mostly been integrating all these different data sources and not creating much novel data or insights with yet but the first ones are starting to sprout. Local room climate measurements from SCD40 correlated/compared to Buienradar temp/humidity data overlayed on the same charts and AwakeWindow is also the first derived data point calculated from the gathered Garmin sleep data.
-
-Next: Aligning timezones across the board, Unit and integration tests for every route and more extensive ones, most existing ones are focused on Garmin right now.
-

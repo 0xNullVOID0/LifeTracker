@@ -65,10 +65,13 @@ public static class ServiceCollectionExtensions
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
+            // without OnRejected, the middleware writes the 429 for you
             options.OnRejected = (context, _) =>
             {
+                // setting OnRejected takes over the rejected response, so set the status and mirror the retry hint
                 context.HttpContext.Response.StatusCode = options.RejectionStatusCode;
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    // tells the client how many seconds to wait before retrying
                     context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                 return ValueTask.CompletedTask;
             };
@@ -134,6 +137,7 @@ public static class ServiceCollectionExtensions
             // Per .NET -> Python bridge GET, not per sync: a range sync issues one call per endpoint per day with many python bridge GETs
             client.Timeout = TimeSpan.FromSeconds(45);
 
+            // set API key in header for python bridge auth
             var apiKey = configuration[$"{GarminBridgeOptions.Section}:ApiKey"];
             if (!string.IsNullOrWhiteSpace(apiKey))
                 client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", apiKey);
@@ -151,10 +155,19 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
 
         services.Configure<CronometerBridgeOptions>(configuration.GetSection(CronometerBridgeOptions.Section));
+        services.AddOptions<OpenRouterOptions>()
+            .Bind(configuration.GetSection(OpenRouterOptions.Section))
+            .PostConfigure(opts =>
+            {
+                // Reuse the OPENROUTER_API_KEY env var already configured for the Python Cronometer bridge in Azure/Compose
+                if (string.IsNullOrWhiteSpace(opts.ApiKey))
+                    opts.ApiKey = configuration["OPENROUTER_API_KEY"] ?? "";
+            });
         services.AddHttpClient<CronometerBridgeService>(client =>
         {
             client.BaseAddress = configuration.GetRequiredUri("APIs:Cronometer");
 
+            // same X-API-Key auth as the Garmin python bridge
             var cronometerKey = configuration[$"{CronometerBridgeOptions.Section}:ApiKey"];
             if (!string.IsNullOrWhiteSpace(cronometerKey))
                 client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", cronometerKey);

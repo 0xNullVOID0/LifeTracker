@@ -21,6 +21,7 @@ public static class WebApplicationExtensions
             app.UseDeveloperExceptionPage();
 
             // The optional LAN listener is for ESP32 ingest, not the local development UI.
+            // Prevents anything other than the ESP32's route from doing anything on 0.0.0.0 (really any LAN caller, not just the ESP. DeviceKeyFilter handles the auth)
             app.Use(async (ctx, next) =>
             {
                 if (ctx.Connection.LocalIpAddress is { } localAddress && !System.Net.IPAddress.IsLoopback(localAddress) &&
@@ -55,6 +56,7 @@ public static class WebApplicationExtensions
 
     public static WebApplication MapLifeTrackerEndpoints(this WebApplication app, IConfiguration configuration)
     {
+        // retrieve JWT options again post build so it respects test overrides
         var jwt = app.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
 
         var api = app.MapGroup("/api");
@@ -69,12 +71,15 @@ public static class WebApplicationExtensions
 
         if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo"))
         {
+            // Falls back to the Kestrel HTTP URL so the port is defined once in config
             var scalarBaseUrl = configuration["Scalar:BaseUrl"] ?? configuration["Kestrel:Endpoints:Http:Url"];
 
             app.MapOpenApi().AllowAnonymous();
             app.MapScalarApiReference(options =>
             {
                 options.WithOpenApiRoutePattern("/openapi/v1.json");
+                
+                // Set Bearer options for OpenAPI to use JWT in Scalar UI
                 options.AddPreferredSecuritySchemes("Bearer");
                 options.AddHttpAuthentication("Bearer", auth =>
                 {
