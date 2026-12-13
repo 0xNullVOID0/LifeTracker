@@ -16,6 +16,33 @@ public sealed record DailySummaryEntry(DateOnly Date, string Content);
 
 public sealed class DailySummaryService(AppDbContext context, AppClock clock, ProductionClimateClient productionClimate)
 {
+    public async Task<DateOnly?> GetOldestDateAsync(CancellationToken cancellationToken)
+    {
+        var today = clock.Today();
+        var garmin = await context.DailyHeartRates.Select(row => row.Date)
+            .Concat(context.DailyStresses.Select(row => row.Date))
+            .Concat(context.DailySleeps.Select(row => row.Date))
+            .Concat(context.DailyHRVs.Select(row => row.Date))
+            .Where(date => date <= today).OrderBy(date => date).Select(date => (DateOnly?)date)
+            .FirstOrDefaultAsync(cancellationToken);
+        var climate = productionClimate.Enabled
+            ? (await productionClimate.ReadOldestDateAsync(cancellationToken))?.OldestDate
+            : await ReadOldestClimateDateAsync(context, clock, cancellationToken);
+        return climate is not null && climate <= today && (garmin is null || climate < garmin) ? climate : garmin;
+    }
+
+    internal static async Task<DateOnly?> ReadOldestClimateDateAsync(AppDbContext context, AppClock clock,
+        CancellationToken cancellationToken)
+    {
+        var end = clock.StartOfLocalDay(clock.Today().AddDays(1));
+        var indoor = await context.RoomClimateMeasurements.Where(row => row.Timestamp < end)
+            .OrderBy(row => row.Timestamp).Select(row => (DateTimeOffset?)row.Timestamp).FirstOrDefaultAsync(cancellationToken);
+        var outdoor = await context.BuienradarStationMeasurements.Where(row => row.Timestamp < end)
+            .OrderBy(row => row.Timestamp).Select(row => (DateTimeOffset?)row.Timestamp).FirstOrDefaultAsync(cancellationToken);
+        var oldest = outdoor is not null && (indoor is null || outdoor < indoor) ? outdoor : indoor;
+        return oldest is { } timestamp ? clock.ToLocalDate(timestamp) : null;
+    }
+
     public async Task<DailySummaryContext> GetContextAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken = default)
     {
         var today = clock.Today();

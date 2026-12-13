@@ -17,24 +17,34 @@ public static class AssistantEndpoints
     {
         var group = routes.MapGroup("/assistant").WithTags("Assistant").AddEndpointFilter(DisableInDemo);
 
+        group.MapGet("/oldest-date", async (DailySummaryService summaries, HttpContext http, CancellationToken cancellationToken) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { oldestDate = await summaries.GetOldestDateAsync(cancellationToken), maxWindowDays = MaxWindowDays });
+        });
+
         // This server to server read is opt-in and does not enable the public Assistant in Demo.
         routes.MapGet("/assistant/climate-summaries", async (DateOnly startDay, DateOnly endDay, HttpContext http,
             IConfiguration configuration, AppDbContext db, AppClock clock, CancellationToken cancellationToken) =>
         {
-            var key = configuration["AssistantClimate:ExportApiKey"];
-            if (string.IsNullOrWhiteSpace(key))
-                return Results.NotFound();
-
-            var supplied = http.Request.Headers[ProductionClimateClient.KeyHeader];
-            if (supplied.Count != 1 || !CryptographicOperations.FixedTimeEquals(
-                    SHA256.HashData(Encoding.UTF8.GetBytes(supplied.ToString())), SHA256.HashData(Encoding.UTF8.GetBytes(key))))
-                return Results.Unauthorized();
+            if (CheckClimateExportKey(http, configuration) is { } denied)
+                return denied;
 
             if (endDay < startDay || endDay > clock.Today() || endDay.DayNumber - startDay.DayNumber + 1 > MaxWindowDays)
                 return Results.BadRequest();
 
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await DailySummaryService.ReadLocalClimateAsync(db, clock, startDay, endDay, cancellationToken));
+        }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.AssistantPolicy);
+
+        routes.MapGet("/assistant/climate-summaries/oldest-date", async (HttpContext http, IConfiguration configuration,
+            AppDbContext db, AppClock clock, CancellationToken cancellationToken) =>
+        {
+            if (CheckClimateExportKey(http, configuration) is { } denied)
+                return denied;
+
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new ClimateHistoryDate(await DailySummaryService.ReadOldestClimateDateAsync(db, clock, cancellationToken)));
         }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.AssistantPolicy);
 
         group.MapPost("/ask", async (AssistantAskRequest request, DailySummaryService summaryService, 
@@ -98,6 +108,20 @@ public static class AssistantEndpoints
         .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
         return routes;
+    }
+
+    private static IResult? CheckClimateExportKey(HttpContext http, IConfiguration configuration)
+    {
+        var key = configuration["AssistantClimate:ExportApiKey"];
+        if (string.IsNullOrWhiteSpace(key))
+            return Results.NotFound();
+
+        var supplied = http.Request.Headers[ProductionClimateClient.KeyHeader];
+        if (supplied.Count != 1 || !CryptographicOperations.FixedTimeEquals(
+                SHA256.HashData(Encoding.UTF8.GetBytes(supplied.ToString())), SHA256.HashData(Encoding.UTF8.GetBytes(key))))
+            return Results.Unauthorized();
+
+        return null;
     }
 
     private static async ValueTask<object?> DisableInDemo(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
