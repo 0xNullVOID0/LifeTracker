@@ -64,7 +64,7 @@ public partial class GarminBridgeService(
         var hrvByDate = await ToDateIndex(context.DailyHRVs.AsNoTracking().Include(d => d.Samples).AsSplitQuery(), start, end, cancellationToken);
 
         // get all possible dates across the entities, newest to oldest
-        var dates = heartByDate.Keys.Union(stressByDate.Keys).Union(sleepByDate.Keys).OrderByDescending(d => d);
+        var dates = heartByDate.Keys.Union(stressByDate.Keys).Union(sleepByDate.Keys).Union(hrvByDate.Keys).OrderByDescending(d => d);
 
         List<GarminDay> days = [];
         foreach (var date in dates)

@@ -40,23 +40,26 @@ public class GarminDaysPersistenceTests
     }
 
     [Fact]
-    public async Task GetAllGarminDays_SkipsDaysWhereHeartAndStressAreNull()
+    public async Task GetAllGarminDays_IncludesOvernightDaysWithoutHeartOrStress()
     {
         await using var db = CreateDb();
         var service = CreateService(db);
 
         var dSleepOnly = new DateOnly(2026, 8, 18);
         var dBoth = new DateOnly(2026, 8, 19);
+        var dHrvOnly = new DateOnly(2026, 8, 17);
 
         db.DailySleeps.Add(new DailySleep { Date = dSleepOnly, SleepTimeSeconds = 1000 });
         db.DailyHeartRates.Add(new DailyHeartRate { Date = dBoth, RestingRate = 55 });
         db.DailyStresses.Add(new DailyStress { Date = dBoth, Average = 25 });
+        db.DailyHRVs.Add(new DailyHRV { Date = dHrvOnly, AvgOvernightHrv = 65 });
         await db.SaveChangesAsync();
 
         var days = await service.GetAllGarminDays();
 
-        Assert.Single(days);
-        Assert.Equal(dBoth, days[0].Date);
+        Assert.Equal(new[] { dBoth, dSleepOnly, dHrvOnly }, days.Select(day => day.Date));
+        Assert.NotNull(days[1].Sleep);
+        Assert.Equal(65, days[2].Hrv?.AvgOvernightHrv);
     }
 
     [Fact]
@@ -66,10 +69,12 @@ public class GarminDaysPersistenceTests
         var service = CreateService(db);
 
         var date = new DateOnly(2026, 8, 18);
-        db.DailyHeartRates.Add(new DailyHeartRate { Date = date, RestingRate = 55 });
-        db.DailyStresses.Add(new DailyStress { Date = date, Average = 25 });
         db.DailySleeps.Add(new DailySleep { Date = date, SleepTimeSeconds = 20000 });
-        db.DailyHRVs.Add(new DailyHRV { Date = date, AvgOvernightHrv = 73, Status = HrvStatus.Balanced });
+        db.DailyHRVs.Add(new DailyHRV
+        {
+            Date = date, AvgOvernightHrv = 73, Status = HrvStatus.Balanced,
+            Samples = [new HrvSample { Date = date, Timestamp = new DateTimeOffset(2026, 8, 18, 3, 0, 0, TimeSpan.Zero), Value = 71 }],
+        });
         await db.SaveChangesAsync();
 
         var days = await service.GetAllGarminDays();
@@ -82,6 +87,7 @@ public class GarminDaysPersistenceTests
         Assert.NotNull(day.Hrv);
         Assert.Equal(73, day.Hrv.AvgOvernightHrv);
         Assert.Equal(HrvStatus.Balanced, day.Hrv.Status);
+        Assert.Equal(71, Assert.Single(day.Hrv.Samples).Value);
     }
 
     [Fact]

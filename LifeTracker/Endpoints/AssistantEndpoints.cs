@@ -6,9 +6,10 @@ namespace LifeTracker.Endpoints;
 
 public static class AssistantEndpoints
 {
+    // TODO add to config 
     private const int MaxQuestionLength = 500;
     private const int DefaultWindowDays = 30;
-    private const int MaxWindowDays = 90;
+    private const int MaxWindowDays = 180;
 
     public static IEndpointRouteBuilder MapAssistantEndpoints(this IEndpointRouteBuilder routes)
     {
