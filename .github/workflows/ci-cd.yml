@@ -57,6 +57,26 @@ jobs:
       - name: Restore
         run: dotnet restore LifeTracker.slnx
 
+      - name: Check for vulnerable NuGet packages
+        run: |
+          dotnet list LifeTracker.slnx package --vulnerable --include-transitive
+          json=$(dotnet list LifeTracker.slnx package --vulnerable --include-transitive --format json)
+          python3 -c '
+          import json, sys
+          data = json.loads(sys.stdin.read())
+          bad = []
+          for proj in data.get("projects", []):
+              for fw in proj.get("frameworks", []):
+                  for pkg in fw.get("topLevelPackages", []) + fw.get("transitivePackages", []):
+                      for v in pkg.get("vulnerabilities", []):
+                          if v.get("severity") in ("High", "Critical"):
+                              bad.append((proj.get("path"), pkg.get("id"), pkg.get("resolvedVersion"), v.get("severity"), v.get("advisoryurl")))
+          if bad:
+              for item in bad:
+                  print("::error::Vulnerable package:", item)
+              sys.exit(1)
+          ' <<< "$json"
+
       - name: Build
         run: dotnet build LifeTracker.slnx --no-restore --configuration Release
 

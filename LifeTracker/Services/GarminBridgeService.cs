@@ -74,10 +74,6 @@ public partial class GarminBridgeService(
             sleepByDate.TryGetValue(date, out var sleep);
             hrvByDate.TryGetValue(date, out var hrv);
 
-            // skip entries where both heart and stress are null, sleep can be nullable so its not required
-            if (heart is null && stress is null)
-                continue;
-
             days.Add(new GarminDay(date, heart, stress, sleep, hrv));
         }
 
