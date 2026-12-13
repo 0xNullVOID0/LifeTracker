@@ -13,6 +13,7 @@ namespace LifeTracker.Services.Assistant;
 public sealed partial class OpenRouterChatService(HttpClient httpClient, IOptions<OpenRouterOptions> options, ILogger<OpenRouterChatService> logger)
 {
     private const int MaxTokens = 600;
+    private const string CitationMarker = "\nCITATIONS_JSON:";
     private readonly OpenRouterOptions _options = options.Value;
 
     private const string SystemPrompt = """
@@ -23,6 +24,10 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
         3. Treat fields marked "(missing)" or absent dates as unavailable—never invent numbers, never assume 0, and never interpolate across missing days.
         4. If the question asks about data not present in this Phase 1 context (such as ActivityWatch app/window usage, Cronometer food/calorie logs, VO2 max, or Garmin device/watch model), explicitly state that this data is not available.
         5. Be concise, direct, and accurate.
+        6. After the Markdown answer, append one final unfenced line: CITATIONS_JSON: {"YYYY-MM-DD":["sleep","climate"]}
+           Use a key for each date cited in the answer and include only sections that support the claim on that date.
+           Allowed section IDs: sleep (including sleep stages and HRV), heartrate, stress, climate (indoor), weather (outdoor).
+           Use {} when there are no citations. Budget space for this line, and never put it in a code block.
         """;
 
     public async Task<AssistantAnswerResult> AskAsync(string question, DailySummaryContext context, CancellationToken cancellationToken = default)
@@ -70,6 +75,12 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
         var choice = completion.Choices.FirstOrDefault();
         var finishReason = choice?.FinishReason ?? "unknown";
         var answer = choice?.Message?.Content?.Trim() ?? string.Empty;
+        
+        var metadataIndex = answer.LastIndexOf(CitationMarker, StringComparison.Ordinal);
+        var metadata = metadataIndex < 0 ? null : answer[(metadataIndex + CitationMarker.Length)..];
+        if (metadataIndex >= 0)
+            answer = answer[..metadataIndex].TrimEnd();
+        
         var usage = completion.Usage;
         var reasoningTokens = usage?.CompletionTokensDetails?.ReasoningTokens ?? 0;
 
@@ -96,7 +107,37 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
             
         logger.LogDebug("[Assistant] Prompt context sent to OpenRouter:\n{PromptContext}", userPrompt);
 
-        return new AssistantAnswerResult(answer, citations);
+        return new AssistantAnswerResult(answer, citations, ReadCitationDetails(metadata, citations, context.ProductionClimateUnavailable));
+    }
+
+    private static List<AssistantCitation> ReadCitationDetails(string? metadata, List<string> citations, bool climateUnavailable)
+    {
+        var details = new List<AssistantCitation>();
+        if (metadata is null) return details;
+
+        try
+        {
+            using var json = JsonDocument.Parse(metadata);
+            if (json.RootElement.ValueKind != JsonValueKind.Object) return details;
+            foreach (var date in citations)
+            {
+                if (!json.RootElement.TryGetProperty(date, out var values) || values.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                var sections = values.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
+                    .Select(value => value.GetString()!)
+                    .Where(section => section is "sleep" or "heartrate" or "stress" ||
+                        !climateUnavailable && section is ("climate" or "weather"))
+                    .Distinct(StringComparer.Ordinal).ToList();
+                if (sections.Count > 0) details.Add(new AssistantCitation(date, sections));
+            }
+        }
+        catch (JsonException)
+        {
+            // A missing or truncated footer should not discard the answer or date links.
+        }
+
+        return details;
     }
 
     private static string BuildUserPrompt(string question, DailySummaryContext context)
@@ -123,7 +164,8 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
     [GeneratedRegex(@"\b\d{4}-\d{2}-\d{2}\b")]
     private static partial Regex DateRegex();
 
-    public sealed record AssistantAnswerResult(string Answer, IReadOnlyList<string> Citations);
+    public sealed record AssistantAnswerResult(string Answer, IReadOnlyList<string> Citations, IReadOnlyList<AssistantCitation> CitationDetails);
+    public sealed record AssistantCitation(string Date, IReadOnlyList<string> Sections);
 
     private sealed class OpenRouterRequest
     {

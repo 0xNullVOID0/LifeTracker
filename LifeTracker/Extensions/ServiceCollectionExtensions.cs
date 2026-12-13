@@ -177,6 +177,13 @@ public static class ServiceCollectionExtensions
             });
 
         services.AddScoped<DailySummaryService>();
+        services.AddHttpClient<ProductionClimateClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.MaxResponseContentBufferSize = 512 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+        .RedactLoggedHeaders([ProductionClimateClient.KeyHeader]);
+
         services.AddHttpClient<OpenRouterChatService>(client =>
         {
             client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");

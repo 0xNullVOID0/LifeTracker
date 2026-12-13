@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using LifeTracker.Extensions;
 using LifeTracker.Infrastructure;
 using LifeTracker.Services.Assistant;
@@ -14,6 +16,26 @@ public static class AssistantEndpoints
     public static IEndpointRouteBuilder MapAssistantEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/assistant").WithTags("Assistant").AddEndpointFilter(DisableInDemo);
+
+        // This server to server read is opt-in and does not enable the public Assistant in Demo.
+        routes.MapGet("/assistant/climate-summaries", async (DateOnly startDay, DateOnly endDay, HttpContext http,
+            IConfiguration configuration, AppDbContext db, AppClock clock, CancellationToken cancellationToken) =>
+        {
+            var key = configuration["AssistantClimate:ExportApiKey"];
+            if (string.IsNullOrWhiteSpace(key))
+                return Results.NotFound();
+
+            var supplied = http.Request.Headers[ProductionClimateClient.KeyHeader];
+            if (supplied.Count != 1 || !CryptographicOperations.FixedTimeEquals(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(supplied.ToString())), SHA256.HashData(Encoding.UTF8.GetBytes(key))))
+                return Results.Unauthorized();
+
+            if (endDay < startDay || endDay > clock.Today() || endDay.DayNumber - startDay.DayNumber + 1 > MaxWindowDays)
+                return Results.BadRequest();
+
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await DailySummaryService.ReadLocalClimateAsync(db, clock, startDay, endDay, cancellationToken));
+        }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.AssistantPolicy);
 
         group.MapPost("/ask", async (AssistantAskRequest request, DailySummaryService summaryService, 
             OpenRouterChatService chatService, AppClock clock, CancellationToken cancellationToken) =>
@@ -46,7 +68,10 @@ public static class AssistantEndpoints
                     result.Answer,
                     result.Citations,
                     new AssistantDateRange(rangeStart, rangeEnd),
-                    context.Days.Count));
+                    context.Days.Count,
+                    context.ProductionClimateUnavailable,
+                    result.CitationDetails,
+                    context.ClimateSource));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -87,5 +112,6 @@ public static class AssistantEndpoints
     public sealed record AssistantAskRequest(string Question, DateOnly? Start = null, DateOnly? End = null);
     public sealed record AssistantDateRange(DateOnly Start, DateOnly End);
     public sealed record AssistantAskResponse(string Answer, IReadOnlyList<string> Citations, 
-        AssistantDateRange RangeUsed, int DaysIncluded);
+        AssistantDateRange RangeUsed, int DaysIncluded, bool ProductionClimateUnavailable,
+        IReadOnlyList<OpenRouterChatService.AssistantCitation> CitationDetails, string? ClimateSource);
 }

@@ -9,31 +9,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LifeTracker.Services.Assistant;
 
-public sealed record DailySummaryContext(DateOnly Start, DateOnly End, string RangeRollup, IReadOnlyList<DailySummaryEntry> Days);
+public sealed record DailySummaryContext(DateOnly Start, DateOnly End, string RangeRollup, IReadOnlyList<DailySummaryEntry> Days,
+    bool ProductionClimateUnavailable = false, string? ClimateSource = null);
 
 public sealed record DailySummaryEntry(DateOnly Date, string Content);
 
-public sealed class DailySummaryService(AppDbContext context, AppClock clock)
+public sealed class DailySummaryService(AppDbContext context, AppClock clock, ProductionClimateClient productionClimate)
 {
     public async Task<DailySummaryContext> GetContextAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken = default)
     {
         var today = clock.Today();
-        var cachedPast = await context.DailySummaries
+        var hybrid = productionClimate.Enabled;
+        var cachedPast = hybrid ? new Dictionary<DateOnly, DailySummary>() : await context.DailySummaries
             .AsNoTracking()
             .Where(s => s.Date >= start && s.Date <= end && s.Date < today)
             .ToDictionaryAsync(s => s.Date, cancellationToken);
-
-        var missingOrLiveDates = new List<DateOnly>();
-        for (var d = start; d <= end; d = d.AddDays(1))
-        {
-            if (d == today || !cachedPast.ContainsKey(d))
-                missingOrLiveDates.Add(d);
-        }
-
-        // Load telemetry for the whole range so the exact range rollup is always computed from structured rows,
-        // and any uncached past days + today can be built in the same pass.
-        var utcStart = clock.StartOfLocalDay(start);
-        var utcEnd = clock.StartOfLocalDay(end.AddDays(1));
 
         var hearts = await context.DailyHeartRates.AsNoTracking()
             .Where(x => x.Date >= start && x.Date <= end)
@@ -48,30 +38,10 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock)
             .Where(x => x.Date >= start && x.Date <= end)
             .ToDictionaryAsync(x => x.Date, cancellationToken);
 
-        var climateRows = await context.RoomClimateMeasurements.AsNoTracking()
-            .Where(m => m.Timestamp >= utcStart && m.Timestamp < utcEnd)
-            .Select(m => new { m.Timestamp, m.CO2, m.Temperature, m.Humidity })
-            .ToListAsync(cancellationToken);
-
-        var climateByDate = climateRows
-            .GroupBy(m => clock.ToLocalDate(m.Timestamp))
-            .ToDictionary(
-                g => g.Key,
-                g => new ClimateDayStats(
-                    g.Average(x => x.CO2),
-                    g.Max(x => x.CO2),
-                    g.Min(x => x.Temperature),
-                    g.Average(x => x.Temperature),
-                    g.Max(x => x.Temperature),
-                    g.Average(x => x.Humidity)));
-
-        var weatherRows = await context.BuienradarStationMeasurements.AsNoTracking()
-            .Where(w => w.Timestamp >= utcStart && w.Timestamp < utcEnd)
-            .ToListAsync(cancellationToken);
-
-        var weatherByDate = weatherRows
-            .GroupBy(w => clock.ToLocalDate(w.Timestamp))
-            .ToDictionary(g => g.Key, BuildWeatherStats);
+        var climateSummaries = hybrid ? await productionClimate.ReadAsync(start, end, cancellationToken)
+            : await ReadLocalClimateAsync(context, clock, start, end, cancellationToken);
+        var climateByDate = climateSummaries?.Climates ?? [];
+        var weatherByDate = climateSummaries?.Weathers ?? [];
 
         var entries = new List<DailySummaryEntry>();
         var toPersist = new List<DailySummary>();
@@ -98,7 +68,7 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock)
             var content = FormatDaySummary(d, hr, stress, sleep, hrv, climate, weather);
             entries.Add(new DailySummaryEntry(d, content));
 
-            if (d < today)
+            if (!hybrid && d < today)
             {
                 toPersist.Add(new DailySummary
                 {
@@ -116,7 +86,43 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock)
         }
 
         var rollup = BuildRangeRollup(start, end, hearts, stresses, sleeps, hrvs, climateByDate, weatherByDate);
-        return new DailySummaryContext(start, end, rollup, entries);
+        if (climateSummaries is null)
+            rollup += "\n- Production RoomClimate and Buienradar data are unavailable for this request.";
+        return new DailySummaryContext(start, end, rollup, entries, climateSummaries is null,
+            hybrid ? climateSummaries is null ? null : "prod" : "local");
+    }
+
+    internal static async Task<ClimateSummaries> ReadLocalClimateAsync(AppDbContext context, AppClock clock,
+        DateOnly start, DateOnly end, CancellationToken cancellationToken)
+    {
+        var utcStart = clock.StartOfLocalDay(start);
+        var utcEnd = clock.StartOfLocalDay(end.AddDays(1));
+
+        var climateRows = await context.RoomClimateMeasurements.AsNoTracking()
+            .Where(m => m.Timestamp >= utcStart && m.Timestamp < utcEnd)
+            .Select(m => new { m.Timestamp, m.CO2, m.Temperature, m.Humidity })
+            .ToListAsync(cancellationToken);
+
+        var climateByDate = climateRows
+            .GroupBy(m => clock.ToLocalDate(m.Timestamp))
+            .ToDictionary(
+                g => g.Key,
+                g => new ClimateDayStats(
+                    g.Average(x => x.CO2),
+                    g.Max(x => x.CO2),
+                    g.Min(x => x.Temperature),
+                    g.Average(x => x.Temperature),
+                    g.Max(x => x.Temperature),
+                    g.Average(x => x.Humidity)));
+
+        var weatherRows = await context.BuienradarStationMeasurements.AsNoTracking()
+            .Where(w => w.Timestamp >= utcStart && w.Timestamp < utcEnd)
+            .ToListAsync(cancellationToken);
+
+        var weatherByDate = weatherRows
+            .GroupBy(w => clock.ToLocalDate(w.Timestamp))
+            .ToDictionary(g => g.Key, BuildWeatherStats);
+        return new ClimateSummaries(climateByDate, weatherByDate);
     }
 
     private static WeatherDayStats BuildWeatherStats(IGrouping<DateOnly, BuienradarStationMeasurement> group)
