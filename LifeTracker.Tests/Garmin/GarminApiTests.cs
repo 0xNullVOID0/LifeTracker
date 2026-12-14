@@ -141,8 +141,7 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
     [Fact]
     public async Task GetHeartRate_NoDateParam_DefaultsToToday_WithExistingData_Returns200()
     {
-        var datetime = DateTime.Today;
-        var date = DateOnly.FromDateTime(datetime);
+        var date = GetToday();
         await SeedHeartRateAsync(factory, date);
 
         var res = await _client.GetAsync($"/api/garmin/heartrate");

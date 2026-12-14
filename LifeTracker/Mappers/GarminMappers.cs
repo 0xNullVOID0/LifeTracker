@@ -16,7 +16,8 @@ public static class GarminMapping
             .Select(v => new HeartRateSample
             {
                 Date = dto.CalendarDate, // foreign Key
-                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(v[0]!.Value), // TODO fix timezones
+                // Garmin heartRateValues timestamps are UTC Unix milliseconds
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(v[0]!.Value),
                 BPM = (int)v[1]!.Value
             }).ToList() ?? new List<HeartRateSample>()
     };

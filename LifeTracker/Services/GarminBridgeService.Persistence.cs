@@ -41,8 +41,6 @@ public partial class GarminBridgeService
         }
     }
 
-    // TODO proper handling of same timestamp data, either all local or all gmt,
-
     // Upserts the DailySleep summary for a date
     internal async Task SaveDailySleep(DailySleep dailySleep, CancellationToken cancellationToken = default)
     {
@@ -149,6 +147,7 @@ public partial class GarminBridgeService
     }
 
     // Syncs child samples by key instead of EF issuing individual DELETEs and INSERTs for every sample on resync (INSERTs on initial sync) 
+    // Both heart rate and HRV sample timestamps are UTC Unix milliseconds, so they share the same key format and SyncSamples can dedupe by timestamp
     // Deletes removed samples, updates changed ones, adds new ones (unchanged samples are skipped entirely)
     // Generic TKey avoids wrapping value type keys like DateTimeOffset timestamps into object on every sample and bloating heap
     private static void SyncSamples<T, TKey>(List<T> existing, List<T> incoming, Func<T, TKey> keySelector, Action<T, T> updateExisting) where TKey : notnull

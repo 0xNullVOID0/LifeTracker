@@ -159,6 +159,6 @@ public static class WebApplicationExtensions
         }
 
         if (app.Environment.IsEnvironment("Demo"))
-            await DemoGarminSeeder.SeedIfEmptyAsync(db, app.Logger);
+            await DemoGarminSeeder.SeedIfEmptyAsync(db, app.Logger, scope.ServiceProvider.GetRequiredService<AppClock>());
     }
 }

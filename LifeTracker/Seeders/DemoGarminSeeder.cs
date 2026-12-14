@@ -1,11 +1,12 @@
 using LifeTracker.Entities.Garmin;
+using LifeTracker.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace LifeTracker.Services;
 
 public static class DemoGarminSeeder
 {
-    public static async Task SeedIfEmptyAsync(AppDbContext db, ILogger logger)
+    public static async Task SeedIfEmptyAsync(AppDbContext db, ILogger logger, AppClock clock)
     {
         if (await db.DailyHeartRates.AnyAsync())
         {
@@ -13,7 +14,7 @@ public static class DemoGarminSeeder
             return;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = clock.Today();
         var days = new List<DateOnly>();
 
         // add days starting with farthest back to today so data gets properly added from old to new in DB
