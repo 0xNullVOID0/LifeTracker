@@ -4,6 +4,12 @@ LifeTracker is a very specific personal insight and analytics platform designed 
 
 Instead of leaving personal data and metrics locked inside separate isolated "walled gardens" (smartwatch biometrics, smart home sensors, desktop activity tracking, and hardware monitors), LifeTracker unifies everything under custom database ownership to draw meaningful and interesting insights over long periods of time.
 
+[![CI/CD](https://github.com/0xNullVOID0/LifeTracker/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/0xNullVOID0/LifeTracker/actions/workflows/ci-cd.yml)
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker&logoColor=white)
+
 ## The Core Goal: Finding Long-Term Correlations & Insights
 
 Data collection is just step one. The real power comes from combining long-term datasets to analyze how different aspects of daily life interact, here's some examples of the initial plan:
