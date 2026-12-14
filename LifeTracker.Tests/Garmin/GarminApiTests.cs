@@ -1,4 +1,7 @@
 ﻿using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using LifeTracker.Configuration;
 using LifeTracker.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using static LifeTracker.Tests.Garmin.GarminTestHelpers;
@@ -213,6 +216,52 @@ public class GarminApiTests(LifeTrackerApiFactory factory) : IClassFixture<LifeT
     #endregion
 
     #region /sync/range
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Backfill_ReportsProgressAndStopsOnBridgeFailure(bool rateLimited)
+    {
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.PostConfigure<GarminSyncOptions>(options =>
+            {
+                options.MaxRangeDays = 1;
+                options.DayDelayMilliseconds = 0;
+                options.BackfillCooldownSeconds = 1;
+            });
+        }));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", JwtTokenGenerator.Generate(TestJWT.Options));
+        foreach (var endpoint in new[] { "heartrate", "stress", "sleep" })
+        {
+            BridgeHandler.Responses[$"{endpoint}?date=2026-08-18"] = new HttpResponseMessage(HttpStatusCode.NoContent);
+            BridgeHandler.Responses[$"{endpoint}?date=2026-08-19"] = new HttpResponseMessage(
+                rateLimited ? HttpStatusCode.TooManyRequests : HttpStatusCode.NoContent);
+        }
+
+        const string url = "/api/garmin/sync/backfill?days=2&end=2026-08-19";
+        using var accepted = await client.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        Assert.NotNull(accepted.Headers.Location);
+        using var duplicate = await client.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            var job = await client.GetFromJsonAsync<System.Text.Json.JsonElement>(accepted.Headers.Location, timeout.Token);
+            var status = job.GetProperty("status").GetString();
+            if (status is "completed" or "failed")
+            {
+                Assert.Equal(rateLimited ? "failed" : "completed", status);
+                Assert.Equal(rateLimited ? 1 : 2, job.GetProperty("empty").GetInt32());
+                Assert.Equal(rateLimited ? "2026-08-19" : null, job.GetProperty("nextDate").GetString());
+                break;
+            }
+            await Task.Delay(25, timeout.Token);
+        }
+    }
+
     [Fact]
     public async Task SyncRange_NoBridgeData_Returns200WithAllDaysEmpty()
     {

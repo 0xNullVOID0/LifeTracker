@@ -1,5 +1,6 @@
 using LifeTracker.Entities.Garmin;
 using LifeTracker.Filters;
+using LifeTracker.Infrastructure;
 using LifeTracker.Services;
 using static LifeTracker.Endpoints.EndpointHelpers;
 
@@ -12,45 +13,55 @@ public static class GarminEndpoints
         // Set route prefix and Error filter for group to turn expected Exceptions into proper ProblemDetails without unneccesary dev exception page bloat
         var group = routes.MapGroup("/garmin").WithTags("Garmin").AddEndpointFilter(GarminBridgeErrorFilter.Handle);
 
-        // TODO cancellation tokens?
-
         // Optional date parameter for majority of routes that expects YYYY-MM-dd format(defaults to today)
 
         // TODO add limits, rate limits, .WithLimit
         // Get Endpoints
         group.MapGet("/all", async (DateOnly? start, DateOnly? end, GarminBridgeService service, CancellationToken cancellationToken) =>
-            {
-                // Only reject when both start & from are given but reversed (to < from)
-                // Null check with { } and extract values into from and to for quick shorthand checks 
-                if (start is { } from && end is { } to && to < from)
-                    return Results.Problem(title: "Invalid Date Range",
-                        detail: $"End date ({to:yyyy-MM-dd}) must not be before start date ({from:yyyy-MM-dd}).",
-                        statusCode: StatusCodes.Status400BadRequest);
+        {
+            // Only reject when both start & from are given but reversed (to < from)
+            // Null check with { } and extract values into from and to for quick shorthand checks 
+            if (start is { } from && end is { } to && to < from)
+                return Results.Problem(title: "Invalid Date Range",
+                    detail: $"End date ({to:yyyy-MM-dd}) must not be before start date ({from:yyyy-MM-dd}).",
+                    statusCode: StatusCodes.Status400BadRequest);
 
-                var data = await service.GetAllGarminDays(start, end, cancellationToken);
-                return data.Count > 0 ? Results.Ok(data) : Results.NoContent();
-            })
-            .WithName("GetAllGarminDays").WithSummary("Get all stored Garmin days data from the database")
-            .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress, sleep and or HRV from the database. Optional inclusive start/end (yyyy-MM-dd) limit the range read from the database.")
-            .Produces<IReadOnlyList<GarminDay>>(StatusCodes.Status200OK).Produces(StatusCodes.Status204NoContent);
+            var data = await service.GetAllGarminDays(start, end, cancellationToken);
+            return data.Count > 0 ? Results.Ok(data) : Results.NoContent();
+        })
+        .WithName("GetAllGarminDays").WithSummary("Get all stored Garmin days data from the database")
+        .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress, sleep and or HRV from the database. Optional inclusive start/end (yyyy-MM-dd) limit the range read from the database.")
+        .Produces<IReadOnlyList<GarminDay>>(StatusCodes.Status200OK).Produces(StatusCodes.Status204NoContent);
 
-        group.MapPost("/sync/backfill", async (int? days, GarminBridgeService service, CancellationToken cancellationToken) =>
-                {
-                    if (await GarminEndpointExtensions.EnsureBridgeAvailable(service) is { } bridgeProblem)
-                        return bridgeProblem;
+        group.MapPost("/sync/backfill", (int? days, DateOnly? end, AppClock clock, GarminBackfillService backfill) =>
+        {
+            var count = days ?? 14;
+            var today = clock.Today();
+            var last = end ?? today;
 
-                    try
-                    {
-                        return Results.Ok(await service.SyncRecentDays(days ?? 14, cancellationToken));
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        return Results.StatusCode(499);
-                    }
-                })
-            .WithName("SyncRecentDays").WithSummary("Sync recent Garmin days into the the database")
-            .WithDescription("Starts backfilling, syncing all Garmin data from the oldest given date to today.")
-            .Produces<GarminBridgeService.BackfillResult>(200).ProducesProblem(StatusCodes.Status400BadRequest);
+            if (count < 1 || count > GarminBackfillService.MaxDays || last > today || count > last.DayNumber + 1)
+                return Results.Problem(title: "Invalid Backfill Range", statusCode: StatusCodes.Status400BadRequest,
+                    detail: $"Choose a valid date range of 1 to {GarminBackfillService.MaxDays} days ending no later than today");
+
+            var job = backfill.TryStart(last.AddDays(1 - count), last);
+
+            // 202 Accepted confirms the job was queued for background processing
+            // The Location header points to the GET endpoint clients can poll for progress and the final status
+            return job is null
+                ? Results.Problem(title: "Garmin Backfill Already Active", statusCode: StatusCodes.Status409Conflict)
+                : Results.Accepted($"/api/garmin/sync/backfill/{job.Id}", job);
+        })
+        .WithName("SyncRecentDays").WithSummary("Queue a Garmin backfill")
+        .WithDescription("Syncs Garmin history in batches with breaks in between, defaults to 14 days ending today. Poll /sync/backfill/{id} for status")
+        .Produces<GarminBackfillService.Job>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/sync/backfill/{id:guid}", (Guid id, GarminBackfillService backfill, HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return backfill.Get(id) is { } job ? Results.Ok(job) : Results.NotFound();
+        }).WithName("GetGarminBackfill").WithSummary("Get the latest Garmin backfill's status by ID")
+        .Produces<GarminBackfillService.Job>().Produces(StatusCodes.Status404NotFound);
 
         group.MapPost("/sync/range", async (DateOnly? start, DateOnly? end, GarminBridgeService service, CancellationToken cancellationToken) =>
                 {

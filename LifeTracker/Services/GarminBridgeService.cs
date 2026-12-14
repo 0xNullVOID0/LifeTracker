@@ -134,19 +134,9 @@ public partial class GarminBridgeService(
         }
     }
 
-    // TODO turn into background task since it is a long duration function
-    // Function for syncing larger stretches of Garmin data such as for a first time setup
-    // Cancellation is honoured between days and during each bridge/DB call, a cancelled request stops the backfill with OperationCanceledException
-    public async Task<BackfillResult> SyncRecentDays(int days = 14, CancellationToken cancellationToken = default)
-    {
-        // cap backfill to 1 month to prevent overloading the Garmin API and getting rate limited. TODO add slower background task later for syncing long term profile data
-        days = Math.Clamp(days, 1, _sync.MaxRangeDays);
-        DateOnly today = clock.Today();
-        return await SyncDateRange(today.AddDays(-(days - 1)), today, cancellationToken);
-    }
-
     // Syncs a specific date range through the bridge into the database
-    // Both dates are optional and defaults to today. Omitted end defaults to the start date, omitted start defaults to the end date,
+    // Both dates are optional and defaults to today. Omitted end defaults to the start date, omitted start defaults to the end date
+    // Cancellation is honoured between days and during each bridge/DB call, a cancelled request stops the backfill with OperationCanceledException
     public async Task<BackfillResult> SyncDateRange(DateOnly? start = null, DateOnly? end = null, CancellationToken cancellationToken = default)
     {
         DateOnly today = clock.Today();
@@ -172,7 +162,7 @@ public partial class GarminBridgeService(
         {
             try
             {
-                GarminDay? day = await SyncAllDataByDay(date, cancellationToken);
+                GarminDay? day = await SyncAllDataByDay(date, _sync.DayDelayMilliseconds, cancellationToken);
                 if (day is null) empty++;
                 else synced++;
             }
@@ -183,7 +173,7 @@ public partial class GarminBridgeService(
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Client cancelled or disconnected, the days already synced are kept
+                // Days already synced are kept on cancellation.
                 logger.LogInformation("Range sync cancelled at {Date} after {Synced} synced and {Empty} empty days", date, synced, empty);
                 throw;
             }
@@ -194,7 +184,8 @@ public partial class GarminBridgeService(
                 return new BackfillResult(synced, empty, StoppedAt: date, Error: "Garmin Connect Bridge request timed out.");
             }
 
-            await Task.Delay(_sync.DayDelayMilliseconds, cancellationToken); // delay to prevent hard spamming the official Garmin API and get rate limited
+            // delay to prevent hard spamming the official Garmin API and get rate limited
+            await Task.Delay(_sync.DayDelayMilliseconds, cancellationToken);
         }
 
         return new BackfillResult(synced, empty, StoppedAt: null, Error: null);
@@ -218,10 +209,17 @@ public partial class GarminBridgeService(
     }
 
     // Syncs all Garmin data from the official API via the python GarminConnect bridge and upserts into DB
-    public async Task<GarminDay?> SyncAllDataByDay(DateOnly date, CancellationToken cancellationToken = default)
+    public Task<GarminDay?> SyncAllDataByDay(DateOnly date, CancellationToken cancellationToken = default) =>
+        SyncAllDataByDay(date, 0, cancellationToken);
+
+    private async Task<GarminDay?> SyncAllDataByDay(DateOnly date, int delayMilliseconds, CancellationToken cancellationToken)
     {
         DailyHeartRate? heart = await SyncHeartRateByDay(date, cancellationToken);
+        await Task.Delay(delayMilliseconds, cancellationToken);
+
         DailyStress? stress = await SyncStressLevelByDay(date, cancellationToken);
+        await Task.Delay(delayMilliseconds, cancellationToken);
+
         var (sleep, hrv) = await SyncSleepAndHrvByDay(date, cancellationToken);
 
         if (heart is null && stress is null && sleep is null && hrv is null)
@@ -231,7 +229,7 @@ public partial class GarminBridgeService(
     }
 
 
-    // Shared flow: fetch DTO from bridge, null-check, map to entity, save, return entity.
+    // Fetch DTO from bridge, null-check, map to entity, save and return entity
     private async Task<TEntity?> SyncByDay<TDTO, TEntity>(string endpoint, Func<TDTO, TEntity> map,
         Func<TEntity, CancellationToken, Task> save, DateOnly date, CancellationToken cancellationToken)
     {

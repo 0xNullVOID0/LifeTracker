@@ -166,7 +166,10 @@ public static class ServiceCollectionExtensions
         services.AddOptions<GarminSyncOptions>().Bind(configuration.GetSection(GarminSyncOptions.Section))
             .Validate(g => g.DayDelayMilliseconds >= 0, "RateLimiting:GarminSync:DayDelayMilliseconds must not be negative")
             .Validate(g => g.MaxRangeDays >= 1, "RateLimiting:GarminSync:MaxRangeDays must be at least 1")
+            .Validate(g => g.BackfillCooldownSeconds > 0, "RateLimiting:GarminSync:BackfillCooldownSeconds must be positive")
             .ValidateOnStart();
+        services.AddSingleton<GarminBackfillService>();
+        services.AddHostedService(services => services.GetRequiredService<GarminBackfillService>());
 
         services.Configure<CronometerBridgeOptions>(configuration.GetSection(CronometerBridgeOptions.Section));
         services.Configure<AssistantLoggingOptions>(configuration.GetSection(AssistantLoggingOptions.Section));
