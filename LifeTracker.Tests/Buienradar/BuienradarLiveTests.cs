@@ -27,7 +27,7 @@ public class BuienradarLiveTests
             Timeout = TimeSpan.FromSeconds(20)
         };
         var clock = new AppClock(TimeProvider.System, Options.Create(new TimeOptions()));
-        return new BuienradarService(http, db, clock);
+        return new BuienradarService(http, db, clock, Options.Create(new BuienradarOptions()));
     }
 
     [Fact]
@@ -41,8 +41,7 @@ public class BuienradarLiveTests
         // Check if we even received a station and its data back and if its the right one(heino/6278) 
         Assert.NotNull(station);
         Assert.False(string.IsNullOrWhiteSpace(station.StationName));
-        Assert.True(station.StationID == 6278 || station.StationName.Contains("Heino", StringComparison.OrdinalIgnoreCase),
-            $"Unexpected station: {station.StationID} {station.StationName}");
+        Assert.Equal(6278, station.StationID);
 
 
         // Check if measurements are within proper, reasonable range

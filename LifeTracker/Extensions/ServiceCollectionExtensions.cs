@@ -130,6 +130,8 @@ public static class ServiceCollectionExtensions
         services.AddProblemDetails();
         services.AddHealthChecks().AddCheck<DbHealthCheck>("database");
 
+        services.AddOptions<BuienradarOptions>().Bind(configuration.GetSection(BuienradarOptions.Section))
+            .Validate(options => options.StationId >= 0, "Buienradar:StationId can't be negative").ValidateOnStart();
         services.AddHttpClient<BuienradarService>(client =>
             client.BaseAddress = configuration.GetRequiredUri("APIs:Buienradar"));
         services.AddHostedService<BuienradarBackgroundService>();

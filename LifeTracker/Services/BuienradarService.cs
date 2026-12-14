@@ -1,7 +1,9 @@
+using LifeTracker.Configuration;
 using LifeTracker.DTOs.Buienradar;
 using LifeTracker.Entities.Buienradar;
 using LifeTracker.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace LifeTracker.Services;
 
@@ -10,12 +12,14 @@ public class BuienradarService
     private readonly AppDbContext _context;
     private readonly HttpClient _httpClient;
     private readonly AppClock _clock;
+    private readonly int _stationId;
 
-    public BuienradarService(HttpClient httpclient, AppDbContext context, AppClock clock)
+    public BuienradarService(HttpClient httpclient, AppDbContext context, AppClock clock, IOptions<BuienradarOptions> options)
     {
         _httpClient = httpclient;
         _context = context;
         _clock = clock;
+        _stationId = options.Value.StationId;
     }
 
     public async Task<List<BuienradarStationMeasurement>> GetAll(DateTimeOffset? start = null, DateTimeOffset? end = null)
@@ -31,15 +35,12 @@ public class BuienradarService
         return await query.OrderBy(m => m.Timestamp).ToListAsync();
     }
 
-    // TODO add station id/name as parameter
     public async Task<BuienradarStationMeasurement?> SyncStationMeasurement()
     {
         // Get JSON weather data from buienradar
         var data = await _httpClient.GetFromJsonAsync<BuienradarResponse>(_httpClient.BaseAddress);
 
-        // Get closest station
-        var station = data?.Actual?.StationMeasurements?
-            .FirstOrDefault(s => s.StationName.Contains("Heino") || s.StationID == 6278); // TODO make configurable
+        var station = data?.Actual?.StationMeasurements?.FirstOrDefault(s => s.StationID == _stationId);
 
         if (station != null)
             await SaveMeasurement(station);
