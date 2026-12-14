@@ -52,11 +52,8 @@ def health():
    return {"status": "ok"}
 
 def resolve_date(date_str: str | None) -> date:
-    """None → today. Reject future dates with 400."""
-    target = date.today() if date_str is None else date.fromisoformat(date_str)
-    if target > date.today():
-        raise HTTPException(status_code=400, detail=f"No data for future date {target.isoformat()}",)
-    return target
+    """None → host today fallback. The .NET caller owns app-timezone date validation."""
+    return date.today() if date_str is None else date.fromisoformat(date_str)
 
 require_bridge_api_key = make_api_key_dependency(BRIDGE_API_KEY)
  

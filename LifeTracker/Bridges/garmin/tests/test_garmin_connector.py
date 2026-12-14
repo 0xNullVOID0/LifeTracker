@@ -23,6 +23,14 @@ def test_health_returns_ok():
     assert res.json() == {"status": "ok"}
 
 
+def test_resolve_date_passes_explicit_date_through_without_host_clock_guard():
+    """The .NET caller validates against the app timezone; the bridge must not reject it using UTC host date."""
+    import garmin_connector
+
+    # A far-future explicit date would have been rejected by the old date.today() guard
+    assert garmin_connector.resolve_date("2999-01-01").isoformat() == "2999-01-01"
+
+
 def test_stress_unconfigured_key_is_500():
     client = _client_with_key("")
     res = client.get("/garmin/stress?date=2026-09-21")
