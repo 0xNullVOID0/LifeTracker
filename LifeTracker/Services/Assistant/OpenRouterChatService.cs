@@ -10,11 +10,13 @@ using Microsoft.Extensions.Options;
 
 namespace LifeTracker.Services.Assistant;
 
-public sealed partial class OpenRouterChatService(HttpClient httpClient, IOptions<OpenRouterOptions> options, ILogger<OpenRouterChatService> logger)
+public sealed partial class OpenRouterChatService(HttpClient httpClient, IOptions<OpenRouterOptions> options, ILogger<OpenRouterChatService> logger,
+    IOptions<AssistantLoggingOptions>? loggingOptions = null)
 {
     private const int MaxTokens = 600;
     private const string CitationMarker = "\nCITATIONS_JSON:";
     private readonly OpenRouterOptions _options = options.Value;
+    private readonly bool _logContent = loggingOptions?.Value.LogContent ?? true;
 
     private const string SystemPrompt = """
         You are LifeTracker Assistant, answering questions strictly from the provided personal telemetry context.
@@ -61,10 +63,19 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
         using var response = await httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogWarning("OpenRouter returned {StatusCode} in {ElapsedMs}ms: {Body}", (int)response.StatusCode, sw.ElapsedMilliseconds, body);
+            if (_logContent)
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                logger.LogWarning("OpenRouter returned {StatusCode} in {ElapsedMs}ms: {Body}", (int)response.StatusCode, sw.ElapsedMilliseconds, body);
+                throw new HttpRequestException(
+                    $"OpenRouter returned {(int)response.StatusCode}: {response.ReasonPhrase}",
+                    null,
+                    response.StatusCode);
+            }
+
+            logger.LogWarning("OpenRouter returned {StatusCode} in {ElapsedMs}ms", (int)response.StatusCode, sw.ElapsedMilliseconds);
             throw new HttpRequestException(
-                $"OpenRouter returned {(int)response.StatusCode}: {response.ReasonPhrase}",
+                $"OpenRouter returned HTTP {(int)response.StatusCode}.",
                 null,
                 response.StatusCode);
         }
@@ -87,9 +98,16 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
 
         if (string.IsNullOrWhiteSpace(answer))
         {
-            logger.LogWarning("[Assistant] Empty response from {Model} (finish_reason={FinishReason}, tokens={PromptTokens}/{CompletionTokens}, reasoning={ReasoningTokens}) in {ElapsedMs}ms for question={Question}",
-                _options.Model, finishReason, usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds, question.Trim());
-            throw new HttpRequestException($"OpenRouter returned no text (finish_reason={finishReason}).");
+            if (_logContent)
+            {
+                logger.LogWarning("[Assistant] Empty response from {Model} (finish_reason={FinishReason}, tokens={PromptTokens}/{CompletionTokens}, reasoning={ReasoningTokens}) in {ElapsedMs}ms for question={Question} (prompt context:\n{PromptContext})",
+                    _options.Model, finishReason, usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds, question.Trim(), userPrompt);
+                throw new HttpRequestException($"OpenRouter returned no text (finish_reason={finishReason}).");
+            }
+
+            logger.LogWarning("OpenRouter returned no answer (tokens={PromptTokens}/{CompletionTokens}, reasoning={ReasoningTokens}) in {ElapsedMs}ms",
+                usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds);
+            throw new HttpRequestException("OpenRouter returned no text.");
         }
 
         var validDates = context.Days.Select(d => d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToHashSet(StringComparer.Ordinal);
@@ -101,12 +119,19 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
             .OrderBy(d => d, StringComparer.Ordinal)
             .ToList();
 
-        logger.LogInformation("[Assistant] model={Model} range={Start:yyyy-MM-dd}..{End:yyyy-MM-dd} days={Days} finish={FinishReason} tokens={PromptTokens}/{CompletionTokens} reasoning={ReasoningTokens} ms={ElapsedMs} citations=[{Citations}] question={Question} answer={Answer}",
-            _options.Model, context.Start, context.End, context.Days.Count, finishReason,
-            usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds,
-            string.Join(",", citations), question.Trim(), answer);
-            
-        logger.LogDebug("[Assistant] Prompt context sent to OpenRouter:\n{PromptContext}", userPrompt);
+        if (_logContent)
+        {
+            logger.LogInformation("[Assistant] model={Model} range={Start:yyyy-MM-dd}..{End:yyyy-MM-dd} days={Days} finish={FinishReason} tokens={PromptTokens}/{CompletionTokens} reasoning={ReasoningTokens} ms={ElapsedMs} citations=[{Citations}] question={Question} answer={Answer}",
+                _options.Model, context.Start, context.End, context.Days.Count, finishReason,
+                usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds,
+                string.Join(",", citations), question.Trim(), answer);
+            logger.LogDebug("[Assistant] Prompt context sent to OpenRouter:\n{PromptContext}", userPrompt);
+        }
+        else
+        {
+            logger.LogInformation("OpenRouter answered using {PromptTokens}/{CompletionTokens} tokens (reasoning={ReasoningTokens}) in {ElapsedMs}ms",
+                usage?.PromptTokens, usage?.CompletionTokens, reasoningTokens, sw.ElapsedMilliseconds);
+        }
 
         return new AssistantAnswerResult(answer, citations, ReadCitationDetails(metadata, citations, context.ProductionClimateUnavailable));
     }

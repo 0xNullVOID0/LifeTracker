@@ -13,6 +13,7 @@ public class RequestLoggingMiddleware
     private readonly ILogger _consoleLogger;
     private readonly int _maxBodyChars;
     private readonly int _maxConsoleChars;
+    private readonly bool _logAssistantContent;
 
     public RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger,
         ILoggerFactory loggerFactory, IConfiguration? configuration = null)
@@ -24,7 +25,12 @@ public class RequestLoggingMiddleware
         // logs the whole request body
         _maxBodyChars = configuration is not null && int.TryParse(configuration["RequestLogging:MaxBodyChars"], out var max) && max > 0 ? max : int.MaxValue;
         _maxConsoleChars = configuration is not null && int.TryParse(configuration["RequestLogging:MaxConsoleChars"], out var consoleMax) && consoleMax > 0 ? consoleMax : 200;
+        
+        // Assistant traffic is redacted unless content logging is enabled (default on, see AssistantLoggingOptions)
+        _logAssistantContent = configuration is null || !bool.TryParse(configuration["AssistantLogging:LogContent"], out var logContent) || logContent;
     }
+
+    private bool RedactsAssistant => !_logAssistantContent;
 
     // Add logging to every request and the response data sent back
     public async Task InvokeAsync(HttpContext context)
@@ -38,8 +44,10 @@ public class RequestLoggingMiddleware
             return;
         }
 
-        // Only buffer API responses; static files and the SPA index must not be held in memory or logged
-        if (!context.Request.Path.StartsWithSegments("/api"))
+        // Assistant answers and exports contain private telemetry 
+        // When content logging is disabled, log metadata only without buffering
+        // Static files and the SPA index also must not be held in memory or logged
+        if (RedactsAssistant && IsAssistant(context) || !context.Request.Path.StartsWithSegments("/api"))
         {
             await _next(context);
             sw.Stop();
@@ -71,7 +79,7 @@ public class RequestLoggingMiddleware
     private void LogRequest(HttpContext context, MemoryStream? buffer, long elapsedMs)
     {
         var request = context.Request;
-        var query = request.QueryString.HasValue ? request.QueryString.Value : "";
+        var query = RedactsAssistant && IsAssistant(context) ? "" : request.QueryString.HasValue ? request.QueryString.Value : "";
 
         // Set log level based on status code
         var status = context.Response.StatusCode;
@@ -109,8 +117,8 @@ public class RequestLoggingMiddleware
 
     private string ReadResponseBody(HttpContext context, MemoryStream? buffer)
     {
-        // Never write auth tokens to the logs
-        if (context.Request.Path.StartsWithSegments("/api/auth"))
+        // Never write auth tokens to the logs; Assistant payloads are redacted only when content logging is disabled.
+        if (RedactsAssistant && IsAssistant(context) || context.Request.Path.StartsWithSegments("/api/auth"))
             return "<redacted>";
 
         if (buffer is null)
@@ -127,4 +135,6 @@ public class RequestLoggingMiddleware
         string text = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
         return text.Length <= _maxBodyChars ? text : string.Concat(text.AsSpan(0, _maxBodyChars), "…");
     }
+
+    private static bool IsAssistant(HttpContext context) => context.Request.Path.StartsWithSegments("/api/assistant");
 }

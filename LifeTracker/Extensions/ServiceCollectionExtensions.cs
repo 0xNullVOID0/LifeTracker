@@ -167,6 +167,7 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
 
         services.Configure<CronometerBridgeOptions>(configuration.GetSection(CronometerBridgeOptions.Section));
+        services.Configure<AssistantLoggingOptions>(configuration.GetSection(AssistantLoggingOptions.Section));
         services.AddOptions<OpenRouterOptions>()
             .Bind(configuration.GetSection(OpenRouterOptions.Section))
             .PostConfigure(opts =>
