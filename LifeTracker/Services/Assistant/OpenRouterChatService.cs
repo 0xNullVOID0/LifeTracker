@@ -31,6 +31,7 @@ public sealed partial class OpenRouterChatService(HttpClient httpClient, IOption
            Allowed section IDs: sleep (including sleep stages and HRV), heartrate, stress, climate (indoor), weather (outdoor).
            Use {} when there are no citations. Budget space for this line, and never put it in a code block.
         7. For indoor/outdoor comparisons, use dates with both RoomClimate and Outdoor summaries. Use the climate coverage counts for the requested range. Rain maxima are rolling readings, not calendar-day totals.
+        8. "Events(...)" entries are deterministic transitions from 5-minute indoor buckets ("vent" = rapid CO2 drop; "high_co2" = sustained >=1200 ppm; "temp_drop"/"temp_rise" = rapid thermal swing). Cite the date and HH:mm window, and frame "vent" as a likely window-open/airflow event rather than claiming unobserved user actions.
         """;
 
     public async Task<AssistantAnswerResult> AskAsync(string question, DailySummaryContext context, CancellationToken cancellationToken = default)

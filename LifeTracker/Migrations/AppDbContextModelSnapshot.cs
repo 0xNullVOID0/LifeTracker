@@ -61,30 +61,6 @@ namespace LifeTracker.Migrations
                     b.ToTable("ActivityWatchEvents");
                 });
 
-            modelBuilder.Entity("LifeTracker.Entities.Assistant.DailySummary", b =>
-                {
-                    b.Property<DateOnly>("Date")
-                        .HasColumnType("date");
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("ContentHash")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Date");
-
-                    b.ToTable("DailySummaries");
-                });
-
             modelBuilder.Entity("LifeTracker.Entities.Buienradar.BuienradarStationMeasurement", b =>
                 {
                     b.Property<int>("StationID")

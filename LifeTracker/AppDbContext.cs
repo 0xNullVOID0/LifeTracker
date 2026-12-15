@@ -1,5 +1,4 @@
 ﻿using LifeTracker.Entities;
-using LifeTracker.Entities.Assistant;
 using LifeTracker.Entities.ESP32;
 using LifeTracker.Entities.Buienradar;
 using LifeTracker.Entities.ActivityWatch;
@@ -22,7 +21,6 @@ public class AppDbContext : DbContext
     public DbSet<DailySleep> DailySleeps { get; set; }
     public DbSet<DailyHRV> DailyHRVs { get; set; }
     public DbSet<HrvSample> HrvSamples { get; set; }
-    public DbSet<DailySummary> DailySummaries { get; set; }
 
     // TODO proper db health checks, checking if schemas are properly setup even if db is running can still fail if schema is not setup properly
 
@@ -75,7 +73,6 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<DailyStress>().HasKey(d => d.Date);
         modelBuilder.Entity<DailySleep>().HasKey(d => d.Date);
         modelBuilder.Entity<DailyHRV>().HasKey(d => d.Date);
-        modelBuilder.Entity<DailySummary>().HasKey(d => d.Date);
 
         // Convert HRV status enum numbers to their text so DB contains "Balanced/Unbalanced" instead of 0/1 and such
         modelBuilder.Entity<DailyHRV>().Property(d => d.Status).HasConversion<string>();

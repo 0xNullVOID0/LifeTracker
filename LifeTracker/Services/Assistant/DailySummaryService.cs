@@ -1,11 +1,10 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
-using LifeTracker.Entities.Assistant;
 using LifeTracker.Entities.Buienradar;
 using LifeTracker.Entities.Garmin;
 using LifeTracker.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace LifeTracker.Services.Assistant;
 
@@ -45,11 +44,7 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
 
     public async Task<DailySummaryContext> GetContextAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken = default)
     {
-        var today = clock.Today();
         var hybrid = productionClimate.Enabled;
-        var cachedPast = hybrid ? new HashSet<DateOnly>() : (await context.DailySummaries
-            .Where(s => s.Date >= start && s.Date <= end && s.Date < today)
-            .Select(s => s.Date).ToListAsync(cancellationToken)).ToHashSet();
 
         var hearts = await context.DailyHeartRates.AsNoTracking()
             .Where(x => x.Date >= start && x.Date <= end)
@@ -70,7 +65,6 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
         var weatherByDate = climateSummaries?.Weathers ?? [];
 
         var entries = new List<DailySummaryEntry>();
-        var toPersist = new List<DailySummary>();
 
         for (var d = start; d <= end; d = d.AddDays(1))
         {
@@ -85,24 +79,7 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
             if (!hasAny)
                 continue;
 
-            var content = FormatDaySummary(d, hr, stress, sleep, hrv, climate, weather);
-            entries.Add(new DailySummaryEntry(d, content));
-
-            if (!hybrid && d < today && !cachedPast.Contains(d))
-            {
-                toPersist.Add(new DailySummary
-                {
-                    Date = d,
-                    Content = content,
-                    ContentHash = ComputeHash(content)
-                });
-            }
-        }
-
-        if (toPersist.Count > 0)
-        {
-            context.DailySummaries.AddRange(toPersist);
-            await context.SaveChangesAsync(cancellationToken);
+            entries.Add(new DailySummaryEntry(d, FormatDaySummary(d, hr, stress, sleep, hrv, climate, weather)));
         }
 
         var rollup = BuildRangeRollup(start, end, hearts, stresses, sleeps, hrvs, climateByDate, weatherByDate);
@@ -112,28 +89,100 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
             hybrid ? climateSummaries is null ? null : "prod" : "local");
     }
 
+    private const string DailyClimateSql = """
+        SELECT (m."Timestamp" AT TIME ZONE @zoneId)::date AS "LocalDate",
+               avg(m."CO2")::double precision            AS "AvgCo2",
+               max(m."CO2")                              AS "MaxCo2",
+               min(m."Temperature")::double precision    AS "MinTemp",
+               avg(m."Temperature")::double precision    AS "AvgTemp",
+               max(m."Temperature")::double precision    AS "MaxTemp",
+               avg(m."Humidity")::double precision       AS "AvgHumidity"
+        FROM "RoomClimateMeasurements" AS m
+        WHERE m."Timestamp" >= @utcStart AND m."Timestamp" < @utcEnd
+        GROUP BY 1
+        ORDER BY 1
+        """;
+
+    private const string FiveMinBucketsSql = """
+        SELECT date_trunc('hour', m."Timestamp")
+                 + floor(extract(minute FROM m."Timestamp") / 5) * interval '5 minutes' AS "TimestampUtc",
+               avg(m."CO2")::double precision         AS "AvgCo2",
+               avg(m."Temperature")::double precision AS "AvgTemp",
+               avg(m."Humidity")::double precision    AS "AvgHumidity"
+        FROM "RoomClimateMeasurements" AS m
+        WHERE m."Timestamp" >= @utcStart AND m."Timestamp" < @utcEnd
+        GROUP BY 1
+        ORDER BY 1
+        """;
+
+    private sealed class DailyClimateRow
+    {
+        public DateOnly LocalDate { get; set; }
+        public double AvgCo2 { get; set; }
+        public int MaxCo2 { get; set; }
+        public double MinTemp { get; set; }
+        public double AvgTemp { get; set; }
+        public double MaxTemp { get; set; }
+        public double AvgHumidity { get; set; }
+    }
+
     internal static async Task<ClimateSummaries> ReadLocalClimateAsync(AppDbContext context, AppClock clock,
         DateOnly start, DateOnly end, CancellationToken cancellationToken)
     {
         var utcStart = clock.StartOfLocalDay(start);
         var utcEnd = clock.StartOfLocalDay(end.AddDays(1));
 
-        var climateRows = await context.RoomClimateMeasurements.AsNoTracking()
-            .Where(m => m.Timestamp >= utcStart && m.Timestamp < utcEnd)
-            .Select(m => new { m.Timestamp, m.CO2, m.Temperature, m.Humidity })
-            .ToListAsync(cancellationToken);
+        Dictionary<DateOnly, ClimateDayStats> climateByDate;
 
-        var climateByDate = climateRows
-            .GroupBy(m => clock.ToLocalDate(m.Timestamp))
-            .ToDictionary(
-                g => g.Key,
-                g => new ClimateDayStats(
+        if (context.Database.IsRelational())
+        {
+            var dailyRows = await context.Database.SqlQueryRaw<DailyClimateRow>(DailyClimateSql,
+                new NpgsqlParameter("zoneId", clock.ZoneId),
+                new NpgsqlParameter("utcStart", utcStart),
+                new NpgsqlParameter("utcEnd", utcEnd)).ToListAsync(cancellationToken);
+
+            var buckets = await context.Database.SqlQueryRaw<ClimateBucket>(FiveMinBucketsSql,
+                new NpgsqlParameter("utcStart", utcStart),
+                new NpgsqlParameter("utcEnd", utcEnd)).ToListAsync(cancellationToken);
+
+            var eventsByDate = ClimateEventDetector.Detect(buckets, clock);
+            climateByDate = dailyRows.ToDictionary(
+                r => r.LocalDate,
+                r => BuildStats(r.AvgCo2, r.MaxCo2, r.MinTemp, r.AvgTemp, r.MaxTemp, r.AvgHumidity, eventsByDate.GetValueOrDefault(r.LocalDate)));
+        }
+        else
+        {
+            var climateRows = await context.RoomClimateMeasurements.AsNoTracking()
+                .Where(m => m.Timestamp >= utcStart && m.Timestamp < utcEnd)
+                .Select(m => new { m.Timestamp, m.CO2, m.Temperature, m.Humidity })
+                .ToListAsync(cancellationToken);
+
+            var buckets = climateRows
+                .GroupBy(m => new DateTimeOffset(
+                    m.Timestamp.Year, m.Timestamp.Month, m.Timestamp.Day,
+                    m.Timestamp.Hour, m.Timestamp.Minute / 5 * 5, 0, TimeSpan.Zero))
+                .OrderBy(g => g.Key)
+                .Select(g => new ClimateBucket(
+                    g.Key,
                     g.Average(x => x.CO2),
-                    g.Max(x => x.CO2),
-                    g.Min(x => x.Temperature),
                     g.Average(x => x.Temperature),
-                    g.Max(x => x.Temperature),
-                    g.Average(x => x.Humidity)));
+                    g.Average(x => x.Humidity)))
+                .ToList();
+
+            var eventsByDate = ClimateEventDetector.Detect(buckets, clock);
+            climateByDate = climateRows
+                .GroupBy(m => clock.ToLocalDate(m.Timestamp))
+                .ToDictionary(
+                    g => g.Key,
+                    g => BuildStats(
+                        g.Average(x => x.CO2),
+                        g.Max(x => x.CO2),
+                        g.Min(x => x.Temperature),
+                        g.Average(x => x.Temperature),
+                        g.Max(x => x.Temperature),
+                        g.Average(x => x.Humidity),
+                        eventsByDate.GetValueOrDefault(g.Key)));
+        }
 
         var weatherRows = await context.BuienradarStationMeasurements.AsNoTracking()
             .Where(w => w.Timestamp >= utcStart && w.Timestamp < utcEnd)
@@ -143,6 +192,16 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
             .GroupBy(w => clock.ToLocalDate(w.Timestamp))
             .ToDictionary(g => g.Key, BuildWeatherStats);
         return new ClimateSummaries(climateByDate, weatherByDate);
+
+        static ClimateDayStats BuildStats(double avgCo2, int maxCo2, double minTemp, double avgTemp, double maxTemp,
+            double avgHumidity, List<ClimateEvent>? events)
+        {
+            var summaries = events is { Count: > 0 } ? events.Select(e => e.Summary).ToList() : null;
+            var ventEvents = events?.Where(e => e.Kind == "vent").ToList();
+            var ventCount = ventEvents?.Count ?? 0;
+            var maxDrop = ventEvents is { Count: > 0 } ? ventEvents.Max(e => e.Co2Drop) : null;
+            return new ClimateDayStats(avgCo2, maxCo2, minTemp, avgTemp, maxTemp, avgHumidity, summaries, ventCount, maxDrop);
+        }
     }
 
     private static WeatherDayStats BuildWeatherStats(IGrouping<DateOnly, BuienradarStationMeasurement> group)
@@ -220,6 +279,9 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
             parts.Add(string.Create(
                 CultureInfo.InvariantCulture,
                 $"RoomClimate(CO2 avg {climate.AvgCo2:F0} ppm, peak {climate.MaxCo2} ppm, temp {climate.MinTemp:F1}-{climate.MaxTemp:F1} C avg {climate.AvgTemp:F1} C, humidity avg {climate.AvgHumidity:F0}%)"));
+
+            if (climate.Events is { Count: > 0 })
+                parts.Add($"Events({string.Join("; ", climate.Events)})");
         }
 
         if (weather is not null)
@@ -293,6 +355,14 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
         {
             var peakCo2 = climates.MaxBy(kv => kv.Value.MaxCo2);
             sb.AppendLine(CultureInfo.InvariantCulture, $"- RoomClimate: avg CO2 {climates.Average(kv => kv.Value.AvgCo2):F0} ppm, peak CO2 {peakCo2.Value.MaxCo2} ppm ({peakCo2.Key:yyyy-MM-dd}), avg temp {climates.Average(kv => kv.Value.AvgTemp):F1} C, avg humidity {climates.Average(kv => kv.Value.AvgHumidity):F0}%");
+
+            var totalVent = climates.Sum(kv => kv.Value.VentilationCount);
+            if (totalVent > 0)
+            {
+                var ventDays = climates.Count(kv => kv.Value.VentilationCount > 0);
+                var biggest = climates.Where(kv => kv.Value.MaxCo2Drop.HasValue).MaxBy(kv => kv.Value.MaxCo2Drop!.Value);
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- Ventilation events: {totalVent} across {ventDays} days (largest CO2 drop -{biggest.Value.MaxCo2Drop} ppm on {biggest.Key:yyyy-MM-dd})");
+            }
         }
 
         if (weathers.Count > 0)
@@ -313,11 +383,9 @@ public sealed class DailySummaryService(AppDbContext context, AppClock clock, Pr
         return $"{(int)ts.TotalHours}h{ts.Minutes:D2}m";
     }
 
-    private static string ComputeHash(string content) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
-
-    internal sealed record ClimateDayStats(double AvgCo2, int MaxCo2, double MinTemp, 
-        double AvgTemp, double MaxTemp, double AvgHumidity);
+    internal sealed record ClimateDayStats(double AvgCo2, int MaxCo2, double MinTemp,
+        double AvgTemp, double MaxTemp, double AvgHumidity, IReadOnlyList<string>? Events = null,
+        int VentilationCount = 0, int? MaxCo2Drop = null);
 
     internal sealed record WeatherDayStats(double MinTemp, double AvgTemp, double MaxTemp, 
         double AvgHumidity, double? MaxRain24h, double? MaxWind, string? Description, double? MaxRain1h = null,
