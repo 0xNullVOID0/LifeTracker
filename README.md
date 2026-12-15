@@ -46,7 +46,7 @@ ActivityWatch is disabled in demo due to least focus and also privacy concerns f
 >
 > Local: `docker compose up --build -d` http://localhost:5071/scalar (Frontend hasn't been included into docker compose yet, currently just with the CD pipeline for the Azure deploy)
 
-# AI Insights Assistant (SQL-backed RAG — Garmin, Climate & Weather)
+## AI Insights Assistant (SQL-backed RAG with Garmin, Climate & Weather data)
 
 #### *WIP & more data integrations coming: ActivityWatch, PC Hardware Telemetry*
 
@@ -57,15 +57,15 @@ Ask natural-language questions across **Garmin**, **RoomClimate**, and **Buienra
 - **ActivityWatch (not yet integrated into the Assistant):** ActivityWatch is **not** wired into the AI Insights Assistant yet (Phase 1 only queries Garmin, RoomClimate, and Buienradar). When added later, cloud prompts will stay scoped to aggregated **executable/app names and time durations** (e.g., `Code.exe: 3h20m`, active/AFK totals) — **never** raw window titles, browser URLs, or file paths, which stay local-only or restricted to the local model.
 - **Planned local model (full-privacy option):** Local Ollama / OpenAI-compatible `/v1/` endpoints are planned as a configurable zero-cloud alternative (e.g., `gemma4:12b` for 16 GB VRAM, or lower-VRAM `gemma4:e4b` / `gemma4:e2b` with explicit `num_ctx`). With a local model, prompt assembly, inference, and personal telemetry stay 100% on your own machine—no external LLM gateway, no third-party retention risk, and safe for sensitive streams like full ActivityWatch details.
 
-# Grocery Receipt Scanning (still early WIP)
+## Grocery Receipt Scanning (still early WIP)
 
-Snap a photo of a grocery receipt and LifeTracker turns it into recognized line items matched against Cronometer/NCCDB foods, with nutrients reported **per 100 g** (not receipt totals or amount eaten). Deposit and non-food lines are skipped, and each match is a candidate to review before use — nothing is written to a Cronometer diary.
+Snap a photo of a grocery receipt and LifeTracker turns it into recognized line items matched against Cronometer/NCCDB foods, with nutrients reported **per 100 g**. Deposit and non-food lines are skipped, and each match is a candidate to review before use, nothing is written to a Cronometer diary(yet).
 
-**How the vision extraction works.** The bridge sends the photo to a vision model through **OpenRouter**, defaulting to **`google/gemini-3.8-flash`** — a cheap, vision-capable model that supports strict structured output. It runs as a single call against a JSON schema rather than OCR-then-parse, because the layout is what tells a discount apart from a `2 x 1.99` line. The prompt keeps receipt text verbatim (abbreviations intact), uses only stated weights or package sizes, flags unreadable lines as ambiguous with lower confidence, and forbids inventing items. The model id is overridable via `RECEIPT_SCAN_MODEL` for A/B testing.
+**How the vision extraction works.** The bridge sends the photo to a vision model through **OpenRouter**, defaulting to **`google/gemini-3.8-flash`** a cheap, vision-capable model that supports strict structured output. It runs as a single call against a JSON schema rather than OCR-then-parse, because the layout is what tells a discount apart from a `2 x 1.99` line. The prompt keeps receipt text verbatim (abbreviations intact), uses only stated weights or package sizes, flags unreadable lines as ambiguous with lower confidence, and forbids inventing items. The model id is overridable via `RECEIPT_SCAN_MODEL` for A/B testing.
 
 **Micro- and macronutrients.** After extraction, each item is searched against Cronometer foods and the best candidates get full per-100 g nutrient profiles from Cronometer's mobile API (NCCDB values where available). Candidates carry up to 10 food matches because Dutch receipt lines are ambiguous abbreviations, and the response serves both a simple macronutrient view and the detailed full nutrient list, including vitamins and minerals when the source food provides them. Results are cached by food id.
 
-Scans are admitted at **3 per rolling hour and 15 per rolling 24 hours** per API instance; over-limit requests get `429` with `Retry-After`. Setup and endpoint details are in [Receipt Scanning & Nutrition](#receipt-scanning--nutrition-optional).
+Scans are allowed at **3 per hour and 15 per 24 hours** globally(not per IP) in demo mode. Setup and endpoint details are in [Receipt Scanning & Nutrition](#receipt-scanning--nutrition-optional).
 
 # Frontend
 
@@ -75,8 +75,11 @@ Separate repo: [0xNullVOID0/LifeTracker-Frontend](https://github.com/0xNullVOID0
 > [!IMPORTANT]
 > **Can still be subject to major changes** in design, layout and functionality.
 
-<img alt="Frontend dashboard" src="Home.png" />
-<img width="1186" height="1267" alt="Inside/outside climate dashboard" src="inside-out.png" />
+![Weekly dashboard showing heart rate, sleep stages, and overnight HRV](screenshots/weekly-health.png)
+
+![Weekly outdoor weather showing temperature, humidity, rainfall, and solar power](screenshots/outdoor-weather.png)
+
+![Weekly indoor climate showing CO2, temperature, and humidity](screenshots/indoor-climate.png)
 
 ### Assistant demo
 
@@ -212,7 +215,7 @@ The deployment image runs the API and the Python bridge in the same container. S
 
 | Tier | What | Where | How it's deployed |
 |---|---|---|---|
-| Local | API + PostgreSQL + optional Garmin & Cronometer bridge | `docker compose up --build -d` TODO profile with everything | `http://localhost:5071/scalar` (SPA Frontend image in local Docker isn't setup yet) |
+| Local | API + PostgreSQL + optional Garmin & Cronometer bridge | `docker compose up --build -d` | `http://localhost:5071/scalar` (SPA Frontend image in local Docker isn't setup yet) |
 | Staging | Separate App Service and DB, shared B1 plan | lifetracker-staging.azurewebsites.net | GitHub Actions deploys the verified release image after `.NET`, bridge, and Compose checks pass |
 | Production | Main App Service and DB with Cronometer bridge | https://lifetracker-adfrcsapexfubea8.swedencentral-01.azurewebsites.net/ | Manual only: run the workflow on `master` with `promote_production`, gated by the `production` environment approval |
 
@@ -268,13 +271,12 @@ Search results and nutrient profiles are cached separately under `CRONOMETER_DAT
 | POST | `/api/garmin/sync/stress` |
 | POST | `/api/garmin/sync/sleep` |
 | POST | `/api/garmin/sync/day` |
-| POST | `/api/garmin/sync/range?start=...&end=...` |
-| POST | `/api/garmin/sync/backfill?days=14&end=YYYY-MM-DD` | Queues a background sync. Omit `end` to use today. Returns `202` with a status URL in `Location`. |
-| GET | `/api/garmin/sync/backfill/{id}` | Latest backfill status, counts, and next date. Job status is held in memory. |
+| POST | `/api/garmin/sync/backfill?days=14` |
+| POST | `/api/garmin/sync/range?start=yyyy-MM-dd&end=yyyy-MM-dd` (inclusive; end defaults to start; default maximum 31 days) |
 
 Dated(date param) Garmin endpoints use a neat shared routing abstraction pipeline (`DateQueryFilter` + `MapGarminGet` / `MapGarminPost`(with `EnsureBridgeAvailable` as well)) to eliminate a lot of boilerplate handler duplication.
 
-`GarminDay` is a composite / response type, not a table. Heart / stress / sleep / HRV are separate rows joined on `Date`.
+`GarminDay` is a composite / response type, not a table. Heart / stress / sleep are separate rows joined on `Date`.
 
 **Everything else**
 
@@ -284,11 +286,14 @@ Dated(date param) Garmin endpoints use a neat shared routing abstraction pipelin
 | POST | `/api/room-climate` | ESP32 ingest |
 | GET/POST | `/api/activity-watch` | GET from DB; `POST /sync/all` and `/sync/new` need local AW |
 | POST | `/api/cronometer/receipts/scan/nutrition` | JWT + multipart `photo`; returns food matches and per-100 g nutrients |
-| GET | `/api/assistant/oldest-date` | JWT; earliest available summary date + `maxWindowDays`; disabled in Demo |
-| GET | `/api/assistant/climate-summaries` (+ `/oldest-date`) | Opt-in export key (`AssistantClimate:ExportApiKey`); server-to-server climate read for local Assistant |
-| POST | `/api/assistant/ask` | JWT + `{ question, start?, end? }` (max 180 days); returns answer, citations, `citationDetails`, `climateSource`; disabled in Demo |
+| GET | `/health` | Readiness: database connectivity; 503 when unavailable |
+| GET | `/health/live` | Process liveness only; no database check |
+| POST | `/api/assistant/ask` | JWT; JSON `question`, optional `start` and `end`; default last 30 days, maximum 180 inclusive; disabled in Demo |
+| GET | `/api/assistant/oldest-date` | JWT; oldest available telemetry date and window limit; disabled in Demo |
+| GET | `/api/assistant/climate-summaries?startDay=yyyy-MM-dd&endDay=yyyy-MM-dd` | Optional server-to-server export; dedicated key; max 180 inclusive days |
+| GET | `/api/assistant/climate-summaries/oldest-date` | Optional server-to-server export; dedicated key |
 
-Complete overview of all routes with OpenAPI documentation are in Scalar.
+See Scalar for documented routes. The two server-to-server climate export routes are intentionally excluded from OpenAPI.
 
 ## Project Structure
 
@@ -297,14 +302,12 @@ LifeTracker.slnx
 docker-compose.yml
 docker-compose.override.yml          # local-only; host-bind the bridge
 ├── LifeTracker/                     # .NET 10 API
-│   ├── Extensions/                  # ServiceCollection + WebApplication startup wiring
 │   ├── Endpoints/                   # Minimal API groups + Garmin route helpers
 │   ├── Filters/                     # DateQueryFilter, DeviceKeyFilter
 │   ├── DTOs/                        # Data Transfer Objects shaping external API payloads
 │   ├── Entities/                    # EF Core database models mapped to PostgreSQL
 │   ├── Services/                    # Core business and persistence logic
 │   ├── Bridges/
-│   │   ├── bridges_common/          # Shared Python request logging and API-key auth
 │   │   ├── garmin/                  # Python FastAPI bridge/sidecar
 │   │   ├── cronometer/              # Python FastAPI receipt scanner and nutrition bridge
 │   │   └── ESP32RoomClimate/        # C++ .ino firmware + secrets.example
@@ -318,7 +321,7 @@ Typical REST practice is to split **request/response DTOs** from **EF entities**
 
 | Type | Role |
 | --- | --- |
-| **DTO** (`LifeTracker/DTOs`) | *Their* JSON (Garmin Connect, Buienradar feed, ActivityWatch, Cronometer) plus inbound ESP32 ingest (`RoomClimateMeasurementDTO`). Used only while ingesting/mapping. |
+| **DTO** (`LifeTracker/DTOs`) | *Their* JSON. Garmin Connect, Buienradar feed, ActivityWatch. Field names and nulls we don't control. Used only while ingesting/mapping. |
 | **Entity** (`LifeTracker/Entities`) | *Our* golden record: trimmed, named, and typed the way it is stored. GET routes return these. Scalar's schemas are those types serialized to JSON. |
 
 
@@ -326,34 +329,16 @@ Typical REST practice is to split **request/response DTOs** from **EF entities**
 ## Tests
 
 ```bash
-# .NET (excludes live Buienradar tests; PostgreSQL tests need a disposable DB
-# pointed to by LIFETRACKER_PG_TEST_CONNECTION and otherwise skip)
-dotnet test LifeTracker.slnx --filter "Category!=Integration"
-
-# From each bridge directory (garmin and cronometer)
-uv sync --locked --python 3.12 --group dev
-uv run --no-sync pytest -q
+dotnet test LifeTracker.slnx
 ```
 
-CI runs on pull requests, pushes to `master`, and manual dispatches:
-- **`dotnet-ci`**: Builds, runs `.NET` tests (`--filter "Category!=Integration"`), fails on `High`/`Critical` vulnerable NuGet packages (`dotnet list ... --vulnerable --include-transitive`), and checks EF model/migration drift.
-- **`bridge-tests`**: Runs both bridges' locked `pytest` suites without external login credentials.
-- **`docker-build`**: Builds the API image with a stub frontend to validate the `Dockerfile` on PRs.
-- **`release-image`, `deploy-staging`, `deploy-production`**: Non-PR runs on `master` only (after `dotnet-ci`, `bridge-tests`, and `docker-build` pass). Builds once with the real SPA, deploys to staging and probes `/health` (DB readiness), then waits for manual approval to deploy the same tag to production.
-- **`integration.yml`**: Runs live-network Buienradar tests nightly and on demand, outside the release gate.
+PR/push CI runs `dotnet test LifeTracker.slnx --configuration Release --filter "Category!=Integration"`. The nightly and manually triggered [live integration workflow](.github/workflows/integration.yml) runs `Category=Integration` (live Buienradar). API tests using `WebApplicationFactory` typically use in-memory EF, test JWT and a stub Garmin HTTP handler; they do not validate a production PostgreSQL schema.
 
-### Why only Buienradar runs live in `integration.yml`
+The release gate also runs the Garmin and Cronometer bridge suites. To reproduce locally, run `uv sync --locked --python 3.12 --group dev` then `uv run --no-sync pytest -q` from each bridge directory.
 
-Nightly live-network tests are scoped to **public, free, read-only, stateless** APIs where schema drift or upstream downtime is worth catching automatically:
+Coverage is not “every status on every route.” GET `/garmin/heartrate` is the date/auth matrix; sync has a first POST test; more routes should go on a shared smoke list rather than cloned suites.
 
-| Integration | Live in `integration.yml`? | Why |
-| --- | --- | --- |
-| **Buienradar** | Yes (`Category=Integration`) | Public, unauthenticated JSON feed, free and read-only—catches upstream schema changes outside the PR/release gate. |
-| **Garmin** | No (mocked in CI) | Personal credentials + expiring OAuth/MFA/Cloudflare checks; running from GitHub datacenter IPs risks account locks and exposes personal secrets. |
-| **Cronometer** | No (mocked in CI) | Personal login + unofficial GWT/CSRF protocol; datacenter IPs trigger blocks and risk locking the account. |
-| **OpenRouter** | No (stubbed in CI) | Paid API key and non-deterministic LLM output; verified via mocked `HttpMessageHandler` tests in CI and manual/on-demand eval runs (`docs/assistant-eval-set.md`). |
-
-`WebApplicationFactory` tests use in-memory EF, a test JWT, and a stub `HttpMessageHandler` for the bridge. `GarminNullPayloadTests` is the regression guard for Garmin days whose summary fields (`maxStressLevel`, `maxHeartRate`, `avgHeartRate`, …) are `null`: it deserializes real-shape payloads into the nullable DTOs and maps them to entities with `NULL`s instead of throwing.
+Still more tests to be written.
 
 ## Config
 
@@ -364,10 +349,14 @@ Nightly live-network tests are scoped to **public, free, read-only, stateless** 
 | Bridge URL + key | `APIs__GarminConnect`, `GarminBridge__ApiKey` |
 | Garmin login | `LifeTracker/Bridges/garmin/.env` (gitignored). Tokens: `garmin_tokens` volume |
 | ESP32 | `ESP32__DeviceID`, `ESP32__APIkey` (names follow the options class) |
-| OpenRouter (RAG / Assistant) | `OpenRouter__ApiKey` (falls back to `OPENROUTER_API_KEY`), `OpenRouter__Model` |
-| `AssistantClimate__ExportApiKey` (prod), `AssistantClimate__ProductionBaseUrl` + `AssistantClimate__ProductionApiKey` (local) |
+| Assistant model | `OpenRouter__ApiKey` (falls back to `OPENROUTER_API_KEY`), `OpenRouter__Model` |
+| Assistant content logging | `AssistantLogging__LogContent` (default `true`). When off, request logs keep only method/path/status/latency and OpenRouter diagnostics drop the question, answer, prompt context and upstream error body. |
+| Climate export (source server) | `AssistantClimate__ExportApiKey`; leave unset to disable the export routes (404). Configuring it opts in even in Demo. |
+| Remote climate (Assistant host) | `AssistantClimate__ProductionBaseUrl` (HTTPS origin), `AssistantClimate__ProductionApiKey` (same secret as source export key). Leave both unset for local climate. When remote reads fail, the answer omits climate/weather rather than silently substituting local data. |
 
 Compose Demo values are placeholders. Do not reuse them on a public host.
+
+Assistant sends the question and derived Garmin, room climate and weather summaries for the selected window to OpenRouter. It requests zero-data-retention routing with data collection denied; that is a provider constraint, not local-only processing. Keep API/export keys in secret configuration, not source control. Do not enable the Assistant for data that must stay on-device. Assistant questions, answers and prompt context are written to the logs by default (`AssistantLogging:LogContent`), including the request-log body for `/api/assistant/*`; set `AssistantLogging__LogContent=false` to go back to metadata-only logs. Logs are local/container files (`logs/log-*.txt`, `logs/requests-*.txt`), so on Azure they vanish when the container restarts.
 
 ## Acknowledgements & Slight Roadmap
 

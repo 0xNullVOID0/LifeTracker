@@ -33,7 +33,7 @@ public static class AssistantEndpoints
 
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await DailySummaryService.ReadLocalClimateAsync(db, clock, startDay, endDay, cancellationToken));
-        }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.AssistantPolicy);
+        }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.ClimateExportPolicy);
 
         routes.MapGet("/assistant/climate-summaries/oldest-date", async (HttpContext http, IConfiguration configuration,
             AppDbContext db, AppClock clock, CancellationToken cancellationToken) =>
@@ -43,7 +43,7 @@ public static class AssistantEndpoints
 
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new ClimateHistoryDate(await DailySummaryService.ReadOldestClimateDateAsync(db, clock, cancellationToken)));
-        }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.AssistantPolicy);
+        }).AllowAnonymous().ExcludeFromDescription().RequireRateLimiting(ServiceCollectionExtensions.ClimateExportPolicy);
 
         group.MapPost("/ask", async (AssistantAskRequest request, DailySummaryService summaryService,
             OpenRouterChatService chatService, AppClock clock, CancellationToken cancellationToken) =>

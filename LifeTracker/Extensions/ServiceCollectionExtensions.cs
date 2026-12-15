@@ -19,6 +19,7 @@ public static class ServiceCollectionExtensions
 {
     public const string AuthTokenPolicy = "auth-token";
     public const string AssistantPolicy = "assistant-ask";
+    public const string ClimateExportPolicy = "assistant-climate-export";
 
     public static IServiceCollection AddLifeTrackerAuth(this IServiceCollection services, IConfiguration configuration)
     {
@@ -89,6 +90,15 @@ public static class ServiceCollectionExtensions
                 }));
 
             options.AddPolicy(AssistantPolicy, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(httpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 5,
+                    Window = TimeSpan.FromHours(1),
+                    QueueLimit = 0
+                })); // TODO add to config
+
+            options.AddPolicy(ClimateExportPolicy, httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(httpContext.Connection.RemoteIpAddress?.ToString()
                 ?? "unknown", _ => new FixedWindowRateLimiterOptions
                 {
