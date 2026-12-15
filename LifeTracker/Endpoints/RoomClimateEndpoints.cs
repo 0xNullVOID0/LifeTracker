@@ -3,6 +3,7 @@ using LifeTracker.Entities.ESP32;
 using LifeTracker.Filters;
 using LifeTracker.Infrastructure;
 using LifeTracker.Services;
+using Microsoft.EntityFrameworkCore;
 using static LifeTracker.Endpoints.EndpointHelpers;
 
 
@@ -13,6 +14,26 @@ public static class RoomClimateEndpoints
     public static IEndpointRouteBuilder MapRoomClimateEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/room-climate").WithTags("RoomClimate");
+
+        routes.MapGet("/climate/available-days", async (DateOnly month, AppDbContext db, AppClock clock, CancellationToken cancellationToken) =>
+        {
+            if (month.Day != 1)
+                return Results.Problem(title: "Use the first date of the month", statusCode: StatusCodes.Status400BadRequest);
+
+            var today = clock.Today();
+            var count = Math.Clamp(today.DayNumber - month.DayNumber + 1, 0, DateTime.DaysInMonth(month.Year, month.Month));
+            var dates = Enumerable.Range(0, count).Select(month.AddDays).ToArray();
+            var starts = dates.Select(clock.StartOfLocalDay).ToArray();
+            var ends = dates.Select(day => clock.StartOfLocalDay(day.AddDays(1))).ToArray();
+            var days = await db.Database.SqlQuery<ClimateAvailabilityDay>($"""
+                SELECT day AS "Date",
+                       EXISTS (SELECT 1 FROM "RoomClimateMeasurements" WHERE "Timestamp" >= start_utc AND "Timestamp" < end_utc) AS "Indoor",
+                       EXISTS (SELECT 1 FROM "BuienradarStationMeasurements" WHERE "Timestamp" >= start_utc AND "Timestamp" < end_utc) AS "Outdoor"
+                FROM unnest({dates}, {starts}, {ends}) AS bounds(day, start_utc, end_utc)
+                ORDER BY day
+                """).ToListAsync(cancellationToken);
+            return Results.Ok(days.Where(day => day.Indoor || day.Outdoor));
+        }).WithTags("RoomClimate", "Buienradar").WithSummary("Get days with indoor or outdoor measurements in a month");
 
         group.MapGet("/", async (DateTimeOffset? start, DateTimeOffset? end, ESP32Service service, AppClock clock) =>
             {
@@ -54,4 +75,6 @@ public static class RoomClimateEndpoints
 
         return routes;
     }
+
+    private sealed record ClimateAvailabilityDay(DateOnly Date, bool Indoor, bool Outdoor);
 }

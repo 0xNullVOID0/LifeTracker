@@ -15,6 +15,8 @@ public sealed class AppClock
         _zone = TimeZoneInfo.FindSystemTimeZoneById(zoneID);
     }
 
+    public string ZoneId => _zone.Id;
+
     public DateTimeOffset UtcNow => _time.GetUtcNow();
 
     public DateOnly Today() =>
@@ -22,6 +24,9 @@ public sealed class AppClock
 
     public DateOnly ToLocalDate(DateTimeOffset utc) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utc, _zone).DateTime);
+
+    public DateTime ToLocalDateTime(DateTimeOffset utc) =>
+        TimeZoneInfo.ConvertTime(utc, _zone).DateTime;
 
 
     // Npgsql timestamptz only accepts DateTimeOffset with offset 0.

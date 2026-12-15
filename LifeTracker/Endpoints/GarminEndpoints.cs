@@ -33,7 +33,16 @@ public static class GarminEndpoints
         .WithDescription("Returns list of composite GarminDay objects for every day that has heart, stress, sleep and or HRV from the database. Optional inclusive start/end (yyyy-MM-dd) limit the range read from the database.")
         .Produces<IReadOnlyList<GarminDay>>(StatusCodes.Status200OK).Produces(StatusCodes.Status204NoContent);
 
-        group.MapPost("/sync/backfill", (int? days, DateOnly? end, AppClock clock, GarminBackfillService backfill) =>
+        var backfills = group.MapGroup("/sync/backfill").AddEndpointFilter(async (context, next) =>
+        {
+            var environment = context.HttpContext.RequestServices.GetRequiredService<IHostEnvironment>();
+            if (environment.IsEnvironment("Demo"))
+                return Results.Problem(title: "Garmin Backfill Is Disabled in Demo", statusCode: StatusCodes.Status403Forbidden);
+
+            return await next(context);
+        });
+
+        backfills.MapPost("", (int? days, DateOnly? end, AppClock clock, GarminBackfillService backfill) =>
         {
             var count = days ?? 14;
             var today = clock.Today();
@@ -54,14 +63,14 @@ public static class GarminEndpoints
         .WithName("SyncRecentDays").WithSummary("Queue a Garmin backfill")
         .WithDescription("Syncs Garmin history in batches with breaks in between, defaults to 14 days ending today. Poll /sync/backfill/{id} for status")
         .Produces<GarminBackfillService.Job>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status400BadRequest)
-        .ProducesProblem(StatusCodes.Status409Conflict);
+        .ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapGet("/sync/backfill/{id:guid}", (Guid id, GarminBackfillService backfill, HttpContext http) =>
+        backfills.MapGet("/{id:guid}", (Guid id, GarminBackfillService backfill, HttpContext http) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             return backfill.Get(id) is { } job ? Results.Ok(job) : Results.NotFound();
         }).WithName("GetGarminBackfill").WithSummary("Get the latest Garmin backfill's status by ID")
-        .Produces<GarminBackfillService.Job>().Produces(StatusCodes.Status404NotFound);
+        .Produces<GarminBackfillService.Job>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapPost("/sync/range", async (DateOnly? start, DateOnly? end, GarminBridgeService service, CancellationToken cancellationToken) =>
                 {
