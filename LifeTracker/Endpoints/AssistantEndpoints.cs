@@ -13,7 +13,7 @@ public static class AssistantEndpoints
 
     public static IEndpointRouteBuilder MapAssistantEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/assistant").WithTags("Assistant").AddEndpointFilter(DisableInDemo);
+        var group = routes.MapGroup("/assistant").WithTags("Assistant");
 
         group.MapGet("/oldest-date", async (DailySummaryService summaries, HttpContext http, CancellationToken cancellationToken) =>
         {
@@ -21,7 +21,7 @@ public static class AssistantEndpoints
             return Results.Ok(new { oldestDate = await summaries.GetOldestDateAsync(cancellationToken), maxWindowDays = MaxRangeDays });
         });
 
-        // This server to server read is opt-in and does not enable the public Assistant in Demo.
+        // Server to server climate export is separately keyed and opt-in.
         routes.MapGet("/assistant/climate-summaries", async (DateOnly startDay, DateOnly endDay, HttpContext http,
             IConfiguration configuration, AppDbContext db, AppClock clock, CancellationToken cancellationToken) =>
         {
@@ -129,15 +129,6 @@ public static class AssistantEndpoints
             return Results.Unauthorized();
 
         return null;
-    }
-
-    private static async ValueTask<object?> DisableInDemo(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
-    {
-        var env = ctx.HttpContext.RequestServices.GetRequiredService<IHostEnvironment>();
-        if (env.IsEnvironment("Demo"))
-            return Results.Json(new { error = "Assistant is disabled in Demo" }, statusCode: StatusCodes.Status503ServiceUnavailable);
-
-        return await next(ctx);
     }
 
     public sealed record AssistantAskRequest(string Question, DateOnly? Start = null, DateOnly? End = null);
