@@ -9,6 +9,9 @@ Instead of leaving personal data and metrics locked inside separate isolated "wa
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?logo=docker&logoColor=white)
+![Production](https://img.shields.io/github/deployments/0xNullVOID0/LifeTracker/production?label=production&logo=microsoftazure)
+![Commit Activity](https://img.shields.io/github/commit-activity/m/0xNullVOID0/LifeTracker)
+
 
 ## The Core Goal: Finding Long-Term Correlations & Insights
 
