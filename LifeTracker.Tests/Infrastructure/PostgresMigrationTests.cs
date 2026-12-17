@@ -13,12 +13,19 @@ namespace LifeTracker.Tests.Infrastructure;
 [Trait("Category", "PostgreSQL")]
 public class PostgresMigrationTests
 {
+    // Runs only where a disposable PostgreSQL is reachable, locally the variable stays unset and the test skips with a reason 
+    // In CI the workflow always provides it, so a missing variable there is a broken gate and must fail instead of silently passing as skipped
     private sealed class PostgresFactAttribute : FactAttribute
     {
         public PostgresFactAttribute()
         {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LIFETRACKER_PG_TEST_CONNECTION")))
-                Skip = "Set LIFETRACKER_PG_TEST_CONNECTION to a disposable PostgreSQL database to run this test.";
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LIFETRACKER_PG_TEST_CONNECTION")))
+                return;
+
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CI")))
+                throw new InvalidOperationException("CI is set but LIFETRACKER_PG_TEST_CONNECTION is missing, The PostgreSQL test would be skipped, which reports green without touching the database.");
+
+            Skip = "Set LIFETRACKER_PG_TEST_CONNECTION to a disposable PostgreSQL database to run this test.";
         }
     }
 

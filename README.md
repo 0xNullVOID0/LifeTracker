@@ -157,55 +157,6 @@ The SPA and Scalar use JWTs to call the API. The ESP32 uses a device key and can
 
 Compose runs **API + Postgres**. The Python Garmin Bridge is a Docker Compose **profile** (`garmin`), not part of the default Demo stack. Port **9002 is not published** on the default compose file; the API reaches the bridge on the Docker network. `docker-compose.override.yml` is for local poking at the sidecar. 
 
-## Quick start
-
-```bash
-docker compose up --build -d
-```
-
-After automatic migrate + Demo seed:
-
-
-| API Overview | URL |
-| --- | --- |
-| Scalar | http://localhost:5071/scalar |
-| OpenAPI Specification | http://localhost:5071/openapi/v1.json |
-| Health Check| http://localhost:5071/health |
-
-Default compose env is **Demo**: Scalar has a Bearer token already, Garmin tables get seed data, ActivityWatch and room-climate ingest return 503. Compose does not deploy Azure; that is a separate App Service + Postgres 18 instance.
-
-### Garmin (optional):
-Need Garmin account with actual data from a Garmin Smartwatch
-```bash
-cp LifeTracker/Bridges/garmin/.env.example LifeTracker/Bridges/garmin/.env
-# GARMIN_EMAIL / GARMIN_PASSWORD
-docker compose --profile garmin up --build -d
-```
-
-Bridge health is then on the container network (`http://garmin:9002/garmin/health`). The default Compose API still runs in Demo. To sync real history, run the API in Development with the bridge configured. In the SPA, use **Sync → Backfill**, choose a date range, and select **Start backfill**. Only bind 9002 on the host if you use the override file.
-
-Run the API from Visual Studio: start `db` (and the bridge profile if you need sync), then copy `LifeTracker/appsettings.Development.example.json` to `LifeTracker/appsettings.Development.json` (gitignored) or set `JWT:Key` / `JWT:Password` in user secrets. `appsettings.json` leaves them empty on purpose.
-
-### Receipt Scanning & Nutrition (optional)
-
-In Scalar, use `POST /api/cronometer/receipts/scan/nutrition` with a JWT bearer token and a multipart file field named `photo`. The bridge sends the photo to OpenRouter to extract receipt details and line items, then looks up food matches and nutrient profiles in Cronometer.
-
-- The response includes receipt metadata, recognized items with food candidates, and skipped lines such as bottle deposits. Candidates include nutrient amounts and units on a **per-100 g basis**, not totals for the receipt or the amount eaten. Review the match before using the values; the endpoint does not write to a Cronometer diary.
-- The bridge uses up to two searches per item, with the item name first and a store-specific spelling or receipt-text fallback when available. Known items can bypass search; for example, `AH WATER KZH` maps directly to NCCDB's `Sparkling Water, Unsweetened` (`463578`).
-- The API admits **3 scans per hour and 15 per 24 hours**, shared across callers (not per IP). Over-limit requests return `429 Too Many Requests` with `Retry-After` in seconds. An admitted scan counts even if the bridge fails; the quota resets on API restart(for now).
-
-**Local Docker Compose**
-
-Set `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` in `LifeTracker/Bridges/cronometer/.env` using the sidecar's `.env.example` as a reference. Set `CRONOMETER_BRIDGE_API_KEY` in the root `.env` to override the shared Compose demo key.
-
-```bash
-docker compose --profile cronometer up --build -d
-```
-
-Port 9003 stays private unless you use the local override. Compose checks sidecar liveness at `/cronometer/health`; that check does not contact the providers.
-
-For a host-run .NET API, use the local Compose override to publish 9003 on loopback. Set the same shared key in .NET user secrets as `CronometerBridge:ApiKey`; Development already defaults to the demo key.
-
 **Azure App Service**
 
 The deployment image runs the API and the Python bridge in the same container. Set `APIs__Cronometer=http://127.0.0.1:9003/cronometer/`. Set `CronometerBridge__ApiKey` and `CRONOMETER_BRIDGE_API_KEY` to the same generated secret, and add `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` as App Service environment variables. Do not use the demo bridge key on a public host. The bridge restarts independently if it crashes, so the site can stay up while scans are unavailable.
@@ -230,7 +181,7 @@ Both Azure **Staging** and **Production** run in `Demo` mode. The public demo is
 
 **Cache & Privacy**
 
-Search results and nutrient profiles are cached separately under `CRONOMETER_DATA_DIR/cache` (or `CRONOMETER_CACHE_DIR`). Entries do not expire by default, but each cache has a size cap. The bridge also saves the original photo and enriched JSON for successful scans under `CRONOMETER_DATA_DIR/logs` (or `CRONOMETER_LOG_DIR`) and logs cache hits and misses. Receipt artifacts may contain personal data and are not automatically pruned. In Compose, the default data directory is `/data/cronometer-mcp` on the `cronometer_sessions` volume; use `docker compose logs cronometer` for runtime logs. In Azure it is `/home/data/cronometer`; persistence across restarts depends on App Service storage being enabled.
+Search results and nutrient profiles are cached separately under `CRONOMETER_DATA_DIR/cache` (or `CRONOMETER_CACHE_DIR`). Entries do not expire by default, but each cache has a size cap. The bridge also saves the original photo and enriched JSON for successful scans under `CRONOMETER_DATA_DIR/logs` (or `CRONOMETER_LOG_DIR`) and logs cache hits and misses. Receipt artifacts may contain personal data and are not automatically pruned(yet, need to add proper seperate logging and 30 day wipes).
 
 ## Security & Auth
 
@@ -327,17 +278,85 @@ Typical REST practice is to split **request/response DTOs** from **EF entities**
 | **DTO** (`LifeTracker/DTOs`) | *Their* JSON. Garmin Connect, Buienradar feed, ActivityWatch. Field names and nulls we don't control. Used only while ingesting/mapping. |
 | **Entity** (`LifeTracker/Entities`) | *Our* golden record: trimmed, named, and typed the way it is stored. GET routes return these. Scalar's schemas are those types serialized to JSON. |
 
+## Quick start
+
+```bash
+docker compose up --build -d
+```
+
+After automatic migrate + Demo seed:
+
+
+| API Overview | URL |
+| --- | --- |
+| Scalar | http://localhost:5071/scalar |
+| OpenAPI Specification | http://localhost:5071/openapi/v1.json |
+| Health Check| http://localhost:5071/health |
+
+Default compose env is **Demo**: Scalar has a Bearer token already, Garmin tables get seed data, ActivityWatch and room-climate ingest return 503. Compose does not deploy Azure; that is a separate App Service + Postgres 18 instance.
+
+### Garmin (optional):
+Need Garmin account with actual data from a Garmin Smartwatch
+```bash
+cp LifeTracker/Bridges/garmin/.env.example LifeTracker/Bridges/garmin/.env
+# GARMIN_EMAIL / GARMIN_PASSWORD
+docker compose --profile garmin up --build -d
+```
+
+Bridge health is then on the container network (`http://garmin:9002/garmin/health`). The default Compose API still runs in Demo. To sync real history, run the API in Development with the bridge configured. In the SPA, use **Sync → Backfill**, choose a date range, and select **Start backfill**. Only bind 9002 on the host if you use the override file.
+
+Run the API from Visual Studio: start `db` (and the bridge profile if you need sync), then copy `LifeTracker/appsettings.Development.example.json` to `LifeTracker/appsettings.Development.json` (gitignored) or set `JWT:Key` / `JWT:Password` in user secrets. `appsettings.json` leaves them empty on purpose.
+
+### Receipt Scanning & Nutrition (optional)
+
+In Scalar, use `POST /api/cronometer/receipts/scan/nutrition` with a JWT bearer token and a multipart file field named `photo`. The bridge sends the photo to OpenRouter to extract receipt details and line items, then looks up food matches and nutrient profiles in Cronometer.
+
+- The response includes receipt metadata, recognized items with food candidates, and skipped lines such as bottle deposits. Candidates include nutrient amounts and units on a **per-100 g basis**, not totals for the receipt or the amount eaten. Review the match before using the values; the endpoint does not write to a Cronometer diary.
+- The bridge uses up to two searches per item, with the item name first and a store-specific spelling or receipt-text fallback when available. Known items can bypass search; for example, `AH WATER KZH` maps directly to NCCDB's `Sparkling Water, Unsweetened` (`463578`).
+- The API admits **3 scans per hour and 15 per 24 hours**, shared across callers (not per IP). Over-limit requests return `429 Too Many Requests` with `Retry-After` in seconds. An admitted scan counts even if the bridge fails; the quota resets on API restart(for now).
+
+**Local Docker Compose**
+
+Set `CRONOMETER_USERNAME`, `CRONOMETER_PASSWORD`, and `OPENROUTER_API_KEY` in `LifeTracker/Bridges/cronometer/.env` using the sidecar's `.env.example` as a reference. Set `CRONOMETER_BRIDGE_API_KEY` in the root `.env` to override the shared Compose demo key.
+
+```bash
+docker compose --profile cronometer up --build -d
+```
+
+Port 9003 stays private unless you use the local override. Compose checks sidecar liveness at `/cronometer/health`; that check does not contact the providers.
+
+For a host-run .NET API, use the local Compose override to publish 9003 on loopback. Set the same shared key in .NET user secrets as `CronometerBridge:ApiKey`; Development already defaults to the demo key.
 
 
 ## Tests
 
 ```bash
 dotnet test LifeTracker.slnx --filter "Category!=Integration"
+
+# From each bridge directory (garmin and cronometer)
+uv sync --locked --python 3.12 --group dev
+uv run --no-sync pytest -q
 ```
 
-PR/push CI runs `dotnet test LifeTracker.slnx --configuration Release --filter "Category!=Integration"`. The nightly and manually triggered [live integration workflow](.github/workflows/integration.yml) runs `Category=Integration` (live Buienradar). API tests using `WebApplicationFactory` typically use in-memory EF, test JWT and a stub Garmin HTTP handler; they do not validate a production PostgreSQL schema.
+CI runs on pull requests, pushes to `master`, and manual dispatches:
+- **`dotnet-ci`**: Builds, runs unit and disposable PostgreSQL tests, uploads TRX and coverage, and checks EF model/migration drift.
+- **`bridge-tests`**: Runs both bridges' locked `pytest` suites without external login credentials.
+- **`compose-smoke`**: Builds the API with a stub frontend, starts it against a fresh PostgreSQL database, and checks `/health` after startup migrations.
+- **`release-image`, `deploy-staging`, `deploy-production`**: Non-PR runs on `master` only. Build once with the real SPA, then verify staging before deploying and verifying the same release in production.
+- **`integration.yml`**: Runs live-network Buienradar tests nightly and on demand, outside the release gate.
 
-The release gate also runs the Garmin and Cronometer bridge suites. To reproduce locally, run `uv sync --locked --python 3.12 --group dev` then `uv run --no-sync pytest -q` from each bridge directory.
+`WebApplicationFactory` tests use in-memory EF, a test JWT, and a stub `HttpMessageHandler` for the bridge.
+
+### Why only Buienradar is tested against a live service
+
+The [nightly and on-demand workflow](.github/workflows/integration.yml) fetches the public Buienradar feed to check that the app can still read and store a Heino station measurement. The feed requires no credentials, and the test writes only to an in-memory database. Feed outages or unexpected responses do not block releases.
+
+| Integration | What CI tests | Why this approach |
+| --- | --- | --- |
+| **[Buienradar](https://data.buienradar.nl/2.0/feed/json)** | Live feed in the scheduled workflow; fixture responses in routine CI. | The public, read-only feed is useful for detecting changes to the upstream response. |
+| **[Garmin](https://connect.garmin.com/)** | Bridge tests and API tests with stubbed bridge responses. | Live sync would require giving CI access to a personal account. Session expiry and login challenges would make the check unreliable. |
+| **[Cronometer](https://cronometer.com/)** | Bridge tests without signing in to the upstream service. | Live food lookups require a personal login through an unofficial protocol. Automated sign-ins can be blocked. |
+| **[OpenRouter](https://openrouter.ai/)** | Assistant API tests with stubbed HTTP responses. | Live requests require an API key, can incur charges, and can return different answers to the same prompt. Stubs let CI check how the app handles responses consistently. |
 
 ## Config
 

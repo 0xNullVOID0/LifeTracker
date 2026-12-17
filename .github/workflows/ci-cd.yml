@@ -35,6 +35,25 @@ jobs:
     name: .NET build, test, migrations
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      # Pull / install PostgreSQL 18 for PostgresMigrationTests
+      # Without it the test skips itself and the gate reports green without ever running a migration against the deployment environment
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The test derives its own throwaway database from this connection string.
+      LIFETRACKER_PG_TEST_CONNECTION: "Host=localhost;Port=5432;Username=postgres;Password=postgres;Database=postgres"
     steps:
       - uses: actions/checkout@v5
         with:
